@@ -1,10 +1,11 @@
 # Local Coordination Workflow
 
-This file defines the first local workflow for `planner-agent` and
-`repo-agent` in the `sadist-planner` coordination repository.
+This file defines the local workflow for `planner-agent` and
+`coder-agent` in the `sadist-planner` coordination repository.
 
-It intentionally stays small for milestone #1. The goal is to support
-manual, interactive Junie runs before cross-repo automation exists.
+The goal is to keep agent definitions, issues, and CI jobs centralized
+in this repository while allowing agents to work on other repositories
+through local checkouts and pull requests to the target repositories.
 
 ## Pre-flight Checks
 
@@ -20,8 +21,9 @@ Run these checks before an agent does Git or GitHub work:
    when a pull request or issue operation is needed. Prefer `GH_TOKEN`
    or a dedicated `sadist-agent` credential store entry over personal
    browser-login state.
-7. Confirm Junie token availability with `test -n "$JUNIE_API_KEY"` or
-   the relevant BYOK provider token when a run should mirror CI.
+7. Confirm Docker Agent model credentials are available, such as
+   `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or the relevant provider token,
+   when a run should mirror CI.
 
 If any check reveals unrelated user changes, authentication problems,
 missing tokens, or an unexpected branch, stop and ask the user how to
@@ -42,15 +44,17 @@ Use this sequence for `planner-agent`:
 
 ## Repo Change Sequence
 
-Use this sequence for `repo-agent` in this repo:
+Use this sequence for `coder-agent`:
 
 1. Run the pre-flight checks.
 2. Create a branch named like `agents/<short-task-name>` unless the
    user provides another branch name.
-3. Apply the approved planning or coordination changes.
+3. Apply the approved planning or coordination changes in this repo, or
+   check out the target repo locally and apply target-repo changes there.
 4. Validate Markdown and configuration files by inspection, and run
    project-specific checks if such checks are added later.
-5. Prepare a pull request title and body.
+5. Prepare a pull request title and body for this repo or the target
+   repo that received changes.
 6. Open the pull request only when explicitly requested or when the
    current task requires it.
 
@@ -71,7 +75,6 @@ Use this checklist in pull request descriptions:
 The following are intentionally deferred until the local workflow is
 clear:
 
-- Target-repo `repo-agent` execution.
 - Issue and pull request templates.
 - Routing labels.
 - GitHub Actions workflows.

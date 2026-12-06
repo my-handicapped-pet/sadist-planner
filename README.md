@@ -6,16 +6,20 @@ agent-orchestration experiments around
 
 ## Running agents locally
 
-The first milestone is intentionally manual: run Junie CLI from this
-repository and let the local agent files guide the session.
+The local entry point is Docker Agent: run `docker agent` from this
+repository and let the checked-in agent files guide the session.
 
-This repo also provides project-scoped Junie slash commands, so each
-agent can be started from an interactive Junie session with one command.
+Keep all agent definitions, issues, and CI jobs in this repository. If
+an agent needs to change another repository, it should check that repo
+out locally, make the changes there, and prepare a pull request to the
+target repository. Do not enroll target repos into this agent system or
+add AI-agent files there, except for repo-specific skills when a task
+explicitly needs them.
 
 ### Directory layout
 
 - `.junie/plans/` stores canonical human-facing planning artifacts.
-- `.junie/tracking/` stores internal Junie task trackers, delivery-step
+- `.junie/tracking/` stores internal agent task trackers, delivery-step
   status files, and execution notes.
 - `.junie/agents/`, `.junie/commands/`, `.junie/templates/`, and
   `.junie/workflows/` store reusable agent instructions and workflow
@@ -24,8 +28,8 @@ agent can be started from an interactive Junie session with one command.
 ### Prerequisites
 
 - Create a dedicated local OS user for agent runs, as described below.
-- Install Junie CLI and make sure `junie --version` works.
-- Prepare dedicated GitHub and Junie tokens for the agent user, as
+- Install Docker Agent and make sure `docker agent --help` works.
+- Prepare dedicated GitHub and model-provider tokens for the agent user, as
   described below.
 - Install GitHub CLI (`gh`) if the session needs to create or update
   issues or pull requests.
@@ -34,8 +38,8 @@ agent can be started from an interactive Junie session with one command.
 ### Dedicated agent OS user
 
 Run interactive and headless agents under a separate local user instead
-of your normal desktop user. This keeps Git, SSH, GitHub CLI, Junie
-credentials, sessions, and auto-approval settings isolated from your
+of your normal desktop user. This keeps Git, SSH, GitHub CLI, Docker
+Agent credentials, sessions, and tool-approval settings isolated from your
 personal account.
 
 Recommended properties for the agent user:
@@ -44,14 +48,15 @@ Recommended properties for the agent user:
 - Do not add the user to `sudo`, `wheel`, `docker`, or other powerful
   groups unless a specific task really requires it.
 - Do not copy your personal `~/.ssh/`, `~/.gitconfig`, `~/.config/gh/`,
-  or `~/.junie/` into the agent user's home directory.
+  Docker Agent state, or model-provider credential files into the agent
+  user's home directory.
 - Give the user its own Git SSH key or GitHub deploy key for this repo.
 - Give the user its own GitHub token only if issue or pull request
   operations are needed.
-- Give the user its own Junie token or BYOK credentials for local agent
-  runs.
-- Keep Junie command allowlists and brave-mode settings under that
-  user's `~/.junie/`, not under your personal account.
+- Give the user its own model-provider credentials for local Docker
+  Agent runs.
+- Keep Docker Agent tool approvals and model configuration under the
+  agent user's account, not under your personal account.
 
 Create the user on Linux:
 
@@ -67,18 +72,19 @@ a local shell as the user through `sudo` from your normal account:
 sudo -iu sadist-agent
 ```
 
-Install or expose the required tools for that user. If `junie`, `git`,
+Install or expose the required tools for that user. If `docker`, `git`,
 and `gh` are installed system-wide, verify them inside the agent shell:
 
 ```sh
-junie --version
+docker agent --help
 git --version
 gh --version
 ```
 
-If Junie was installed only under your personal home directory, install
-it again while logged in as `sadist-agent` so the executable and Junie
-state belong to the agent user.
+If Docker Agent or model-provider configuration was installed only under
+your personal home directory, configure it again while logged in as
+`sadist-agent` so the executable access and agent state belong to the
+agent user.
 
 #### Repository permissions
 
@@ -108,7 +114,7 @@ sudo find /path/to/sadist-planner -type d -exec chmod g+s {} +
 After changing groups, start a new login session so group membership is
 refreshed.
 
-#### Token-based GitHub and Junie credentials
+#### Token-based GitHub and model credentials
 
 For parity with CI, prefer explicit tokens for `sadist-agent` instead
 of browser-login state copied from a personal account. Keep the tokens
@@ -121,8 +127,8 @@ Use separate tokens for separate systems:
 
 - `GITHUB_TOKEN` or `GH_TOKEN` for GitHub API, issue, and pull request
   operations.
-- `JUNIE_API_KEY` or BYOK provider credentials for Junie CLI model
-  access.
+- Provider credentials such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or
+  other Docker Agent-supported model credentials for agent runs.
 
 Use least-privilege scopes. For this coordination repo, a GitHub token
 usually needs only repository contents, issues, and pull request access
@@ -146,35 +152,35 @@ printf '%s' "$GH_TOKEN" | gh auth login --with-token
 gh auth status
 ```
 
-Authenticate Junie separately for the agent user with a dedicated token:
+Configure Docker Agent model access separately for the agent user with
+dedicated provider credentials:
 
 ```sh
 sudo -iu sadist-agent
 cd /srv/agents/sadist-planner
-export JUNIE_API_KEY="<junie-api-key-for-sadist-agent>"
-junie --auth="$JUNIE_API_KEY" "Confirm Junie CLI token authentication works in this repo."
+export ANTHROPIC_API_KEY="<anthropic-api-key-for-sadist-agent>"
+docker agent run .junie/agents/planner-agent.md "Confirm Docker Agent model access works in this repo."
 ```
 
-For interactive sessions, keep `JUNIE_API_KEY` available only to the
-agent user's shell and then start Junie normally:
+For interactive sessions, keep provider credentials available only to the
+agent user's shell and then start Docker Agent normally:
 
 ```sh
 sudo -iu sadist-agent
 cd /srv/agents/sadist-planner
-export JUNIE_API_KEY="<junie-api-key-for-sadist-agent>"
-junie
+export ANTHROPIC_API_KEY="<anthropic-api-key-for-sadist-agent>"
+docker agent run .junie/agents/planner-agent.md
 ```
 
-If you use BYOK instead of `JUNIE_API_KEY`, configure provider-specific
-credentials only for the `sadist-agent` user and keep them out of the
-repository.
+Configure provider-specific credentials only for the `sadist-agent` user
+and keep them out of the repository.
 
 Before a local run that should mirror CI, verify both token-backed tools
 from the agent shell:
 
 ```sh
 gh auth status
-test -n "$JUNIE_API_KEY" || test -n "$ANTHROPIC_API_KEY" || test -n "$OPENAI_API_KEY"
+test -n "$ANTHROPIC_API_KEY" || test -n "$OPENAI_API_KEY"
 ```
 
 Avoid relying on personal interactive browser sessions for repeatable
@@ -197,29 +203,20 @@ gh auth status
 Use a dedicated GitHub account or token with the smallest practical
 scope. Do not reuse your personal `gh` authentication files.
 
-Authenticate Junie separately for the agent user:
+For headless runs, use dedicated provider credentials stored in the
+agent user's environment or secret store.
 
-```sh
-sudo -iu sadist-agent
-cd /srv/agents/sadist-planner
-junie
-```
+#### Tool-approval safety
 
-For headless runs, use a dedicated `JUNIE_API_KEY` or BYOK credentials
-stored in the agent user's environment or secret store.
-
-#### Auto-approval safety
-
-Auto-approval is safer when it is scoped to the agent user because the
-allowlist is stored under that user's Junie home, normally
-`~/.junie/allowlist.json`.
+Tool approvals are safer when scoped to the agent user instead of your
+personal account.
 
 - Keep allowlist entries narrow, for example project-relative file paths
   and exact command prefixes required by this repo.
 - Avoid broad entries such as allowing every shell command, every file
   edit outside the project, or unrestricted MCP tools.
-- Review the agent user's `~/.junie/allowlist.json` before enabling brave
-  mode for a long-running or headless task.
+- Review the agent user's Docker Agent configuration before enabling
+  broad approvals for a long-running or headless task.
 - Prefer running agents from a dedicated checkout such as
   `/srv/agents/sadist-planner` so any approved file edits stay inside the
   agent workspace.
@@ -231,10 +228,10 @@ Run agents from the repository root as the dedicated user:
 ```sh
 sudo -iu sadist-agent
 cd /srv/agents/sadist-planner
-junie
+docker agent run .junie/agents/planner-agent.md
 ```
 
-Then use `/planner-agent` or `/repo-agent` as described below.
+Run `planner-agent` or `coder-agent` as described below.
 
 ### `planner-agent`
 
@@ -244,16 +241,10 @@ into a human-reviewable plan.
 Run in the project root:
 
 ```sh
-junie
+docker agent run .junie/agents/planner-agent.md
 ```
 
-Then start the agent with one slash command:
-
-```text
-/planner-agent
-```
-
-The command expands to a prompt that follows
+This follows
 `.junie/agents/planner-agent.md`, uses
 `.junie/templates/repo-handoff.md` when needed, and refers to
 `.junie/workflows/local-coordination.md` before Git or GitHub work.
@@ -273,46 +264,44 @@ with goal, non-goals, affected repositories, interface changes,
 acceptance criteria, test strategy, rollout notes, and repo handoff
 notes. Internal tracking files belong under `.junie/tracking/`.
 
-### `repo-agent`
+### `coder-agent`
 
-Use `repo-agent` for approved repo-scoped coordination changes, such as
-updating planning files, preparing a branch, and preparing or opening a
-pull request.
+Use `coder-agent` for approved repo-scoped changes, such as updating
+planning files, changing this repo's agent workflows, or checking out a
+target repository locally to implement changes and prepare a pull
+request there.
 
 Run in the project root:
 
 ```sh
-junie
+docker agent run .junie/agents/coder-agent.md
 ```
 
-Then start the agent with one slash command:
-
-```text
-/repo-agent
-```
-
-The command expands to a prompt that follows
-`.junie/agents/repo-agent.md` and runs the pre-flight checks in
-`.junie/workflows/local-coordination.md` before Git or GitHub work.
+This follows `.junie/agents/coder-agent.md` and runs the pre-flight
+checks in `.junie/workflows/local-coordination.md` before Git or GitHub
+work.
 If the approved task was not provided yet, the agent will ask for it.
 
 The equivalent manual prompt is:
 
 ```text
-Use repo-agent to implement this approved coordination change.
-Follow @.junie/agents/repo-agent.md and run the pre-flight checks in
+Use coder-agent to implement this approved coordination change.
+Follow @.junie/agents/coder-agent.md and run the pre-flight checks in
 @.junie/workflows/local-coordination.md before Git or GitHub work.
 ```
 
-Before branch or pull request work, `repo-agent` should confirm the repo
+Before branch or pull request work, `coder-agent` should confirm the repo
 root, read the local guidelines, inspect `git status --short`, confirm
 the current branch, and check `gh --version` plus `gh auth status` when
 GitHub operations are needed.
 
 ### Notes
 
-- For milestone #1, agents work only in this coordination repository.
-- Do not run `repo-agent` in target application repositories until those
-  repositories are enrolled.
+- Agent definitions, issues, and CI jobs belong in this coordination
+  repository.
+- For target application repository changes, agents should use local
+  checkouts and prepare pull requests to the target repositories.
+- Do not add AI-agent setup to target repositories except for
+  repo-specific skills when explicitly needed.
 - Pull requests, pushes, and commits should happen only when explicitly
   requested by the current task.
