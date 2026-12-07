@@ -128,45 +128,82 @@ reasonable setup that implements a part of them.
 
 ## Implementation Proposals (Written by the AI Agent)
 
+*Synchronized with `README.md`, which is the source of truth
+for how agents are run locally. If the two disagree, the
+README wins.*
+
 ### Proposal 1: GitHub-Native Orchestration
 
-The first implementation should use GitHub as the
-durable coordination layer and Junie CLI as the main
-agent runtime. GitHub should keep the source of truth:
+The first implementation uses GitHub as the durable
+coordination layer and
+[Docker Agent](https://github.com/docker/docker-agent)
+as the agent runtime. GitHub keeps the source of truth:
 issues, pull requests, labels, comments, checklists,
-branch protection, and Actions logs. Junie should do
+branch protection, and Actions logs. Docker Agent does
 the actual planning, implementation, review, and QA work
-inside repo-scoped runs.
+in scoped runs.
 
-This means the backbone is not a custom always-on agent
-service at first. It is a combination of GitHub-native
-workflow objects, local or headless Junie invocations,
-and deterministic command tools. The agent should be
-self-sufficient inside its repo scope: after it starts,
-it should be able to call pre-flight checks, GitHub
-commands, branch helpers, and GitHub Actions workflows
-as tools. Workflows should normally support the agent,
-not be the only thing that starts or controls it.
+The backbone is not a custom always-on agent service at
+first. It is a combination of GitHub-native workflow
+objects, local or headless Docker Agent runs, and
+deterministic command tools. Once started, an agent should
+be able to call pre-flight checks, GitHub commands, branch
+helpers, and GitHub Actions workflows as tools. Workflows
+should normally support the agent, not be the only thing
+that starts or controls it.
 
-Each run should be scoped to one repo or one planning
-artifact. Cross-repo work should happen through explicit
-issue links and interface notes, not by letting one
-agent freely edit every repository at once.
+Everything agent-related lives in one place: this
+coordination repo. Agent definitions, issues, and CI jobs
+are kept here. Application repos are not enrolled and do
+not get AI-agent files, except for repo-specific skills
+when a task explicitly needs them. When an agent has to
+change another repo, it checks that repo out locally,
+makes the changes there, and prepares a pull request to
+that repo.
+
+Each run is scoped to one repo or one planning artifact.
+Cross-repo work happens through explicit issue links and
+interface notes, not by letting one agent freely edit
+every repository at once.
 
 The recommended first set of agents is:
 
 - `planner-agent`: expands a high-level idea into goals,
   non-goals, affected repos, interface changes,
   acceptance criteria, test strategy, and rollout notes.
-- `repo-agent`: implements an approved task inside a
-  single repository and opens a pull request.
-- `review-agent`: reviews pull requests for correctness,
-  tests, documentation, and boundary violations.
-- `qa-agent`: runs or designs staging checks after a
-  deployment and posts a concise report.
-- `marketing-agent`: researches users, competitors,
-  integration opportunities, and feature ideas, but does
-  not create implementation work without human triage.
+  It writes plans under `.junie/plans/`.
+- `coder-agent`: implements an approved repo-scoped task,
+  creates a branch, and prepares a pull request. The
+  repo is either this one or a local checkout of a
+  target repo.
+- `review-agent` (not implemented yet): reviews pull
+  requests for correctness, tests, documentation, and
+  boundary violations.
+- `qa-agent` (not implemented yet): runs or designs
+  staging checks after a deployment and posts a concise
+  report.
+- `marketing-agent` (not implemented yet): researches
+  users, competitors, integration opportunities, and
+  feature ideas, but does not create implementation work
+  without human triage.
+
+Each agent is a pair of files in `.junie/agents/`: a
+Docker Agent YAML configuration (the entry point, run with
+`docker agent run`) and an adjacent Markdown file with
+the role instructions. The default model is
+`anthropic/claude-sonnet-5-5`; another one can be chosen
+with `--model`. Instructions describe intended behavior
+only; they do not restrict what the tools can do.
+
+Other shared files in `.junie/`:
+
+- `plans/` holds canonical human-facing plans;
+- `tracking/` holds internal task trackers, step status
+  files, and execution notes;
+- `templates/` holds the repo handoff template;
+- `workflows/local-coordination.md` holds the pre-flight
+  checks and the planning and change sequences;
+- `commands/` holds slash-command prompts for the agents.
 
 GitHub-native objects should define the protocol between
 agents. An issue describes the requested change and its
@@ -177,63 +214,65 @@ state. Labels route work between roles, for example
 review context. Checklists define the minimum acceptance
 criteria. GitHub Actions provide repeatable checks,
 deployments, and optional headless execution targets that
-an agent can trigger when it needs remote work.
+an agent can trigger when it needs remote work. Issues
+and CI jobs for all repos are defined in this repo.
 
-Junie-specific project configuration can live in each
-repository. `AGENTS.md` or `.junie/AGENTS.md` should hold
-repo-specific rules. `.junie/skills/` can hold reusable
-checklists and conventions. `.junie/agents/` can define
-custom subagents for planning, review, QA, docs, and
-marketing. MCP configuration can add GitHub access and,
-later, browser or web-search tools for QA and marketing.
+On a developer machine, agents run under a dedicated
+local OS user (`sadist-agent`), with its own Git key, its own GitHub token (`GH_TOKEN`) and its own model-provider credentials (for example `ANTHROPIC_API_KEY`). Personal credentials
+are not shared with it. Tokens never go into the repo.
+Dedicated tokens also keep local runs close to future CI
+runs. In headless mode (`--exec`) agents cannot ask
+follow-up questions, so the initial task must be fully
+specified.
 
-The practical first milestone should prove a local,
-manually invoked agent workflow inside the future
-coordination repo. It should not invoke agents in other
-repositories yet, because those repositories are not enrolled
-and do not have their own `repo-agent` configuration. At the
-same time, it should include enough Git and GitHub interaction
-to be more than two chats with different prompts:
+The practical first milestone proves a local, manually
+invoked agent workflow inside the coordination repo. It
+should not run agents against other repositories yet. At
+the same time, it includes enough Git and GitHub
+interaction to be more than two chats with different
+prompts. Most of it is already in place:
 
-1. Choose a coordination repo. It should store shared
-   agent conventions and the local command-center notes.
-   This repo provides the command center; the
-   `planner-agent` is only one role invoked by it.
-2. Define the minimum local `planner-agent` convention
-   needed to run Junie CLI by hand. The first version can
-   use Markdown prompts or notes instead of a complete
-   `.junie/agents/` structure.
-3. Add a tiny local command or documented command sequence
-   for the first useful mechanics: pre-flight checks,
-   creating a branch in the coordination repo, preserving
-   the plan as a file, and preparing or opening a pull
-   request for that plan.
-4. Run the `planner-agent` locally against a planning
+1. Choose a coordination repo. Done: `sadist-planner`
+   stores shared agent conventions and the local
+   command-center notes.
+2. Define the minimum local convention to run
+   `planner-agent` and `coder-agent` by hand. Done:
+   agent YAML and Markdown files in `.junie/agents/`,
+   run through Docker Agent from the repo root.
+3. Document the mechanics for pre-flight checks,
+   creating a branch in the coordination repo,
+   preserving the plan as a file, and preparing or
+   opening a pull request. Done as a documented sequence
+   in `.junie/workflows/local-coordination.md`; a
+   scripted command is optional.
+4. Run `planner-agent` locally against a planning
    document or issue text and produce a human-reviewable
-   implementation plan in the coordination repo.
-5. Let the `planner-agent`, through the local command
-   sequence, update the coordination repo branch and pull
-   request that contains the plan. The agent may also record
-   the target application repo and proposed handoff, but it
-   must not run a `repo-agent` in that target repo yet.
-6. Record the minimal handoff format that will later be used
-   by an enrolled target repo: plan link or file, affected
-   repo, acceptance criteria, test strategy, expected branch
-   or PR shape, and final status summary.
-7. Defer target-repo `repo-agent` execution, issue
-   templates, pull request templates, routing labels,
-   GitHub Actions workflows, generic GitHub helper scripts,
-   status aggregation, chatbot integration, label-triggered
-   execution, cross-repo dispatching, and repo enrollment
-   until the local coordination workflow is clear.
+   implementation plan under `.junie/plans/`.
+5. Run `coder-agent` locally to apply approved
+   coordination-repo changes: create or update a branch
+   and prepare or open the pull request that contains
+   the plan. Commits, pushes, and pull requests happen
+   only when the current task explicitly requests them.
+   `planner-agent` may record the target repo and the
+   proposed handoff in the plan.
+6. Record the minimal handoff format used for target-repo
+   work: plan link or file, affected repo, acceptance
+   criteria, test strategy, expected branch or PR shape,
+   and final status summary. Done:
+   `.junie/templates/repo-handoff.md`.
+7. Defer issue templates, pull request templates, routing
+   labels, GitHub Actions workflows, generic GitHub
+   helper scripts, status aggregation, chatbot
+   integration, label-triggered execution, and
+   cross-repo dispatching until the local coordination
+   workflow is clear.
 
 The second milestone can add automation:
 
-1. Add issue templates, a pull request checklist,
-   routing labels, and repo-level agent guidelines.
-   The labels should make it clear when work is waiting
-   for planning, implementation, review, QA, or human
-   attention.
+1. Add issue templates, a pull request checklist, and
+   routing labels in this repo. The labels should make
+   it clear when work is waiting for planning,
+   implementation, review, QA, or human attention.
 2. Add a small layer to interact with GitHub objects.
    All agent commands should use this layer instead of
    scattering raw GitHub API, `gh`, GraphQL, or MCP calls
@@ -242,51 +281,43 @@ The second milestone can add automation:
    `post-agent-report`, `create-repo-task`, `create-pr`,
    `mark-needs-human`, and `get-agent-status`.
 3. Add manual CLI entry points for the fuller workflow:
-   create or update a planning issue, run the
-   `planner-agent`, create repo-specific tasks, run a
-   `repo-agent` in an enrolled target repo, create a pull
-   request, and collect the current status. These commands
-   can later be mapped to Junie slash commands, GitHub
-   comments, or a chatbot.
-4. Decide where agent roles live. The coordination repo
-   should hold the `planner-agent`, `marketing-agent`,
-   shared review rules, QA orchestration, shared scripts,
-   and enrollment commands. Each application repo should
-   hold its own `repo-agent` configuration, repo-specific
-   guidelines, test commands, and minimal workflow files.
-5. Add `enroll-repo` and `enroll-all-repos` commands.
-   These commands should be invoked from the coordination
-   repo, clone or check out the target repo, apply the
-   standard agent files, create a branch, and open a pull
-   request in that target repo. They should not push
-   directly to the default branch.
-6. Add GitHub Actions workflows as tools that agents can
-   trigger for remote work: tests, deployments, QA runs,
-   enrollment updates, or optional headless Junie tasks.
-   Start with explicit `workflow_dispatch` calls made by
-   the command layer, then add label-triggered or
+   create or update a planning issue, run
+   `planner-agent`, create repo-specific tasks, run
+   `coder-agent` against a local checkout of a target
+   repo, create a pull request, and collect the current
+   status. These commands can later be mapped to slash
+   commands, GitHub comments, or a chatbot.
+4. Keep agent roles in the coordination repo:
+   `planner-agent`, `coder-agent`, `review-agent`,
+   `qa-agent`, `marketing-agent`, shared review rules,
+   QA orchestration, and shared scripts. Target repos
+   get no agent configuration. The only exception is
+   repo-specific skills (for example test commands or
+   conventions), added by a pull request when a task
+   explicitly needs them.
+5. Add a command that prepares a local checkout of a
+   target repo for `coder-agent`: clone or fetch it,
+   create a task branch, and, after the work, open a pull
+   request in that repo. It never pushes directly to the
+   default branch. This replaces the earlier idea of
+   `enroll-repo` and `enroll-all-repos` commands.
+6. Add GitHub Actions workflows, defined in this repo, as
+   tools that agents can trigger for remote work: tests,
+   deployments, QA runs, or optional headless agent
+   tasks. Start with explicit `workflow_dispatch` calls
+   made by the command layer, then add label-triggered or
    comment-triggered shortcuts only after permissions and
-   failure modes are understood.
+   failure modes are understood. Dedicated tokens are
+   required for such runs.
 7. Add cross-repo dispatching. A planning issue in the
    coordination repo should be able to create linked
-   implementation issues or workflow runs in the affected
-   application repos.
+   implementation issues, local `coder-agent` runs, or
+   workflow runs for the affected application repos.
 8. Add richer status aggregation across all open plans,
    related issues, pull requests, workflow runs, staging
    checks, and items waiting for human attention.
 9. Add chatbot or messenger slash-command mapping only as
    an interface over the same deterministic CLI commands.
-
-Old version:
-
-1. Add a planning issue template.
-2. Add a cross-repo interface-note template.
-3. Add a PR checklist for agent-made changes.
-4. Add routing labels for agent roles and human review.
-5. Add repo-level agent guidelines.
-6. Run agents manually or semi-manually at first.
-7. Add GitHub Actions triggers only after the process is
-   clear enough to automate safely.
 
 Useful references:
 
@@ -297,10 +328,10 @@ Useful references:
 - [GitHub labels documentation](https://docs.github.com/en/issues/using-labels-and-milestones-to-track-work/managing-labels)
 - [GitHub branch protection rules](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches)
 - [GitHub CLI manual](https://cli.github.com/manual/)
+- [Docker Agent](https://github.com/docker/docker-agent)
 - [Model Context Protocol documentation](https://modelcontextprotocol.io/docs/getting-started/intro)
 - [AGENTS.md format](https://agents.md/)
 - [Agent Skills specification](https://agentskills.io/specification)
-- [Junie CLI](https://www.jetbrains.com/junie/)
 
 ## Acceptance Criteria
 

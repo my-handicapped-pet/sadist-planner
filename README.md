@@ -6,8 +6,9 @@ agent-orchestration experiments around
 
 ## Running agents locally
 
-The local entry point is Docker Agent: run `docker agent` from this
-repository and let the checked-in agent files guide the session.
+The local entry point is Docker Agent. Run one of the checked-in YAML
+configurations from this repository; each configuration loads its role
+instructions from the adjacent Markdown file in `.junie/agents/`.
 
 Keep all agent definitions, issues, and CI jobs in this repository. If
 an agent needs to change another repository, it should check that repo
@@ -29,8 +30,9 @@ explicitly needs them.
 
 - Create a dedicated local OS user for agent runs, as described below.
 - Install Docker Agent and make sure `docker agent --help` works.
-- Prepare dedicated GitHub and model-provider tokens for the agent user, as
-  described below.
+- Prepare dedicated GitHub and model-provider credentials for the agent
+  user, as described below. The checked-in configurations default to
+  Anthropic Claude Sonnet 5.5.
 - Install GitHub CLI (`gh`) if the session needs to create or update
   issues or pull requests.
 - Start every agent session from this repository root.
@@ -77,6 +79,7 @@ and `gh` are installed system-wide, verify them inside the agent shell:
 
 ```sh
 docker agent --help
+docker agent models
 git --version
 gh --version
 ```
@@ -159,36 +162,41 @@ dedicated provider credentials:
 sudo -iu sadist-agent
 cd /srv/agents/sadist-planner
 export ANTHROPIC_API_KEY="<anthropic-api-key-for-sadist-agent>"
-docker agent run .junie/agents/planner-agent.md "Confirm Docker Agent model access works in this repo."
+docker agent run --dry-run .junie/agents/planner-agent.yaml
 ```
 
-For interactive sessions, keep provider credentials available only to the
-agent user's shell and then start Docker Agent normally:
+The checked-in YAML configurations use `anthropic/claude-sonnet-5-5` by
+default, so set `ANTHROPIC_API_KEY` for these examples. To use another
+configured provider, pass its model explicitly with `--model`, using the
+`provider/model` format supported by `docker agent models`:
 
 ```sh
-sudo -iu sadist-agent
-cd /srv/agents/sadist-planner
-export ANTHROPIC_API_KEY="<anthropic-api-key-for-sadist-agent>"
-docker agent run .junie/agents/planner-agent.md
+docker agent run --model openai/gpt-5 .junie/agents/planner-agent.yaml
 ```
 
-Configure provider-specific credentials only for the `sadist-agent` user
-and keep them out of the repository.
+Configure the corresponding provider credentials only for the
+`sadist-agent` user and keep them out of the repository. Use
+`docker agent models --all` to inspect model IDs supported by your
+installation.
 
-Before a local run that should mirror CI, verify both token-backed tools
-from the agent shell:
+Before a local run that needs GitHub operations, verify GitHub CLI
+authentication and the credential for the selected model provider from
+the agent shell. For the default Anthropic model:
 
 ```sh
 gh auth status
-test -n "$ANTHROPIC_API_KEY" || test -n "$OPENAI_API_KEY"
+test -n "$ANTHROPIC_API_KEY"
 ```
+
+When using `--model` to select another provider, check that provider's
+credential instead.
 
 Avoid relying on personal interactive browser sessions for repeatable
 agent runs. Browser login is acceptable for one-off manual exploration,
 but token-backed auth should be the default for `sadist-agent` whenever
 you want local behavior to stay close to CI behavior.
 
-#### Legacy interactive authentication
+#### Legacy GitHub authentication
 
 If token-based authentication is not available yet, authenticate `gh` as
 the agent user only when GitHub issue or pull request operations are
@@ -204,7 +212,10 @@ Use a dedicated GitHub account or token with the smallest practical
 scope. Do not reuse your personal `gh` authentication files.
 
 For headless runs, use dedicated provider credentials stored in the
-agent user's environment or secret store.
+agent user's environment or secret store. The agent's `user_prompt`
+tool can ask follow-up questions in the interactive TUI; Docker Agent's
+`--exec` mode declines these prompts automatically, so a headless task
+must include all required choices and context in its initial message.
 
 #### Tool-approval safety
 
@@ -217,9 +228,14 @@ personal account.
   edit outside the project, or unrestricted MCP tools.
 - Review the agent user's Docker Agent configuration before enabling
   broad approvals for a long-running or headless task.
-- Prefer running agents from a dedicated checkout such as
-  `/srv/agents/sadist-planner` so any approved file edits stay inside the
-  agent workspace.
+- The checked-in configs grant filesystem and shell access in the user's
+  environment and do not enable a sandbox. These tools can modify files
+  and run commands beyond this checkout, including commands that can
+  access credentials available to the user.
+- A dedicated OS user and checkout reduce exposure, but are not a
+  security boundary for the agent. The Markdown instructions describe
+  intended behavior; they do not restrict what tools can do. Use Docker
+  Agent's sandbox and strict approvals when stronger isolation is needed.
 
 #### Starting an agent session
 
@@ -228,10 +244,13 @@ Run agents from the repository root as the dedicated user:
 ```sh
 sudo -iu sadist-agent
 cd /srv/agents/sadist-planner
-docker agent run .junie/agents/planner-agent.md
+docker agent run .junie/agents/planner-agent.yaml
 ```
 
-Run `planner-agent` or `coder-agent` as described below.
+The YAML files are the Docker Agent entry points. They load the adjacent
+Markdown role instructions and provide filesystem, shell, and
+interactive user-prompt tools. Run them in the full TUI when the agent
+may need clarification or a decision from you.
 
 ### `planner-agent`
 
@@ -241,22 +260,17 @@ into a human-reviewable plan.
 Run in the project root:
 
 ```sh
-docker agent run .junie/agents/planner-agent.md
+docker agent run .junie/agents/planner-agent.yaml
 ```
 
-This follows
-`.junie/agents/planner-agent.md`, uses
-`.junie/templates/repo-handoff.md` when needed, and refers to
-`.junie/workflows/local-coordination.md` before Git or GitHub work.
-If the planning task was not provided yet, the agent will ask for it.
+The YAML config loads `.junie/agents/planner-agent.md`, which uses
+`.junie/templates/repo-handoff.md` when needed and refers to
+`.junie/workflows/local-coordination.md` before Git or GitHub work. If
+the planning task is not provided in the initial message, the agent can
+ask for it in the interactive TUI. You can also pass the task directly:
 
-The equivalent manual prompt is:
-
-```text
-Use planner-agent to expand this idea into a plan.
-Follow @.junie/agents/planner-agent.md and use @.junie/templates/repo-handoff.md
-when a repo handoff is needed.
-Source: @.junie/plans/0001-AI-Orchestration.md
+```sh
+docker agent run .junie/agents/planner-agent.yaml "Plan this idea: <describe the idea>"
 ```
 
 The expected output is a canonical Markdown plan under `.junie/plans/`
@@ -274,20 +288,24 @@ request there.
 Run in the project root:
 
 ```sh
-docker agent run .junie/agents/coder-agent.md
+docker agent run .junie/agents/coder-agent.yaml
 ```
 
-This follows `.junie/agents/coder-agent.md` and runs the pre-flight
-checks in `.junie/workflows/local-coordination.md` before Git or GitHub
-work.
-If the approved task was not provided yet, the agent will ask for it.
+The YAML config loads `.junie/agents/coder-agent.md` and runs the
+pre-flight checks in `.junie/workflows/local-coordination.md` before Git
+or GitHub work. If the approved task is not provided in the initial
+message, the agent can ask for it in the interactive TUI. Pass an
+approved task directly when needed:
 
-The equivalent manual prompt is:
+```sh
+docker agent run .junie/agents/coder-agent.yaml "Implement this approved change: <describe the change>"
+```
 
-```text
-Use coder-agent to implement this approved coordination change.
-Follow @.junie/agents/coder-agent.md and run the pre-flight checks in
-@.junie/workflows/local-coordination.md before Git or GitHub work.
+For fully specified non-interactive work, use `--exec` and do not rely
+on follow-up questions or confirmations:
+
+```sh
+docker agent run --exec .junie/agents/planner-agent.yaml "Create a plan for <fully specified task>"
 ```
 
 Before branch or pull request work, `coder-agent` should confirm the repo
