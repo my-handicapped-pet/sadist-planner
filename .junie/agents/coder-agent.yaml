@@ -1,0 +1,11 @@
+version: 16
+
+agents:
+  root:
+    model: anthropic/claude-sonnet-5-5
+    description: Implement approved repo-scoped work, run checks, and prepare changes for human review.
+    instruction_file: coder-agent.md
+    toolsets:
+      - type: filesystem
+      - type: shell
+      - type: user_prompt

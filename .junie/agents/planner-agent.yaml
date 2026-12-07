@@ -1,0 +1,11 @@
+version: 16
+
+agents:
+  root:
+    model: anthropic/claude-sonnet-5-5
+    description: Expand a product or engineering idea into a human-reviewable implementation plan.
+    instruction_file: planner-agent.md
+    toolsets:
+      - type: filesystem
+      - type: shell
+      - type: user_prompt
