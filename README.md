@@ -28,15 +28,15 @@ explicitly needs them.
 
 ### Prerequisites
 
-[ ] Create a dedicated local OS user for agent runs, as described below.
-[ ] Install Docker Agent and make sure `docker agent --help` works.
-[ ] Prepare dedicated GitHub and model-provider credentials for the agent
+ - [ ] Create a dedicated local OS user for agent runs, as described below.
+ - [ ] Install Docker Agent and make sure `docker agent --help` works.
+ - [ ] Prepare dedicated GitHub and model-provider credentials for the agent
   user, as described below. The checked-in configurations default to
   Anthropic Claude Sonnet 5.5.
-[ ] Install GitHub CLI (`gh`) if the session needs to create or update
+ - [ ] Install GitHub CLI (`gh`) if the session needs to create or update
   issues or pull requests.
-[ ] Set `SADIST_HOME` to this repository's root, as described below.
-[ ] Start every agent session from this repository root.
+ - [ ] Set `SADIST_HOME` to this repository's root, as described below.
+ - [ ] Start every agent session from this repository root.
 
 ### Dedicated agent OS user
 
