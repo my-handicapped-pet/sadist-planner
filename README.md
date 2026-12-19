@@ -28,14 +28,15 @@ explicitly needs them.
 
 ### Prerequisites
 
-- Create a dedicated local OS user for agent runs, as described below.
-- Install Docker Agent and make sure `docker agent --help` works.
-- Prepare dedicated GitHub and model-provider credentials for the agent
+[ ] Create a dedicated local OS user for agent runs, as described below.
+[ ] Install Docker Agent and make sure `docker agent --help` works.
+[ ] Prepare dedicated GitHub and model-provider credentials for the agent
   user, as described below. The checked-in configurations default to
   Anthropic Claude Sonnet 5.5.
-- Install GitHub CLI (`gh`) if the session needs to create or update
+[ ] Install GitHub CLI (`gh`) if the session needs to create or update
   issues or pull requests.
-- Start every agent session from this repository root.
+[ ] Set `SADIST_HOME` to this repository's root, as described below.
+[ ] Start every agent session from this repository root.
 
 ### Dedicated agent OS user
 
@@ -94,11 +95,7 @@ agent user.
 Prefer a checkout owned by the agent user:
 
 ```sh
-sudo mkdir -p /srv/agents
-sudo chown sadist-agent:sadist-agent /srv/agents
-sudo -iu sadist-agent
-git clone git@github.com:my-handicapped-pet/sadist-planner.git /srv/agents/sadist-planner
-cd /srv/agents/sadist-planner
+sudo chown -R sadist-agent .
 ```
 
 If you want both your personal user and the agent user to edit the same
@@ -106,18 +103,30 @@ working tree, use a shared group instead of making the agent user an
 administrator:
 
 ```sh
-sudo groupadd sadist-agents
-sudo usermod -aG sadist-agents "$USER"
-sudo usermod -aG sadist-agents sadist-agent
-sudo chgrp -R sadist-agents /path/to/sadist-planner
-sudo chmod -R g+rwX /path/to/sadist-planner
-sudo find /path/to/sadist-planner -type d -exec chmod g+s {} +
+sudo usermod $USER -aG sadist-agent
+sudo usermod sadist-agent -aG $USER
 ```
 
-After changing groups, start a new login session so group membership is
-refreshed.
+### Docker Agent installation
 
-#### Token-based GitHub and model credentials
+Install Docker Agent as a plugin under the target user, as of 2026-12-18
+state of the art, the following shell script installs it under Linux/Mac:
+```shell
+OS=$(uname -s | tr '[:upper:]' '[:lower:]')
+ARCH=$(uname -m); case "$ARCH" in x86_64) ARCH=amd64;; aarch64) ARCH=arm64;; esac
+curl -L "https://github.com/docker/docker-agent/releases/latest/download/docker-agent-${OS}-${ARCH}" -o docker-agent
+chmod +x docker-agent
+
+mkdir -p ~/.docker/cli-plugins
+mv docker-agent ~/.docker/cli-plugins
+docker agent version
+```
+
+Check out 
+[Installation](docs.docker.com/ai/docker-agent/getting-started/installation/)
+for more details.
+
+### GitHub and model credentials
 
 For parity with CI, prefer explicit tokens for `sadist-agent` instead
 of browser-login state copied from a personal account. Keep the tokens
@@ -138,6 +147,8 @@ usually needs only repository contents, issues, and pull request access
 for `my-handicapped-pet/sadist-planner`. Expand scopes only when a task
 explicitly requires cross-repo work.
 
+### GitHub CLI
+
 Configure GitHub CLI as the agent user with a token supplied from the
 agent user's environment:
 
@@ -154,47 +165,6 @@ same token in the agent user's GitHub CLI credential store:
 printf '%s' "$GH_TOKEN" | gh auth login --with-token
 gh auth status
 ```
-
-Configure Docker Agent model access separately for the agent user with
-dedicated provider credentials:
-
-```sh
-sudo -iu sadist-agent
-cd /srv/agents/sadist-planner
-export ANTHROPIC_API_KEY="<anthropic-api-key-for-sadist-agent>"
-docker agent run --dry-run .junie/agents/planner-agent.yaml
-```
-
-The checked-in YAML configurations use `anthropic/claude-sonnet-5-5` by
-default, so set `ANTHROPIC_API_KEY` for these examples. To use another
-configured provider, pass its model explicitly with `--model`, using the
-`provider/model` format supported by `docker agent models`:
-
-```sh
-docker agent run --model openai/gpt-5 .junie/agents/planner-agent.yaml
-```
-
-Configure the corresponding provider credentials only for the
-`sadist-agent` user and keep them out of the repository. Use
-`docker agent models --all` to inspect model IDs supported by your
-installation.
-
-Before a local run that needs GitHub operations, verify GitHub CLI
-authentication and the credential for the selected model provider from
-the agent shell. For the default Anthropic model:
-
-```sh
-gh auth status
-test -n "$ANTHROPIC_API_KEY"
-```
-
-When using `--model` to select another provider, check that provider's
-credential instead.
-
-Avoid relying on personal interactive browser sessions for repeatable
-agent runs. Browser login is acceptable for one-off manual exploration,
-but token-backed auth should be the default for `sadist-agent` whenever
-you want local behavior to stay close to CI behavior.
 
 #### Legacy GitHub authentication
 
@@ -237,13 +207,28 @@ personal account.
   intended behavior; they do not restrict what tools can do. Use Docker
   Agent's sandbox and strict approvals when stronger isolation is needed.
 
-#### Starting an agent session
+### Repository location (`SADIST_HOME`)
+
+Examples in this README use `$SADIST_HOME` for the root of this
+repository's checkout. Point it at your checkout, for example in the
+agent user's `~/.bashrc` (or `~/.profile`):
+
+```sh
+echo 'export SADIST_HOME="/path/to/sadist-planner"' >> ~/.bashrc
+source ~/.bashrc
+test -f "$SADIST_HOME/.junie/agents/planner-agent.yaml" && echo ok
+```
+
+The agent user needs read/write access to that directory; see
+[Repository permissions](#repository-permissions).
+
+### Starting an agent session
 
 Run agents from the repository root as the dedicated user:
 
 ```sh
 sudo -iu sadist-agent
-cd /srv/agents/sadist-planner
+cd "$SADIST_HOME"
 docker agent run .junie/agents/planner-agent.yaml
 ```
 
