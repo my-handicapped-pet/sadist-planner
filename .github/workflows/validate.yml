@@ -1,0 +1,45 @@
+# Runs on every pull request: the unit tests of the task commands and the
+# offline validation of plans and configuration. It needs no secrets and
+# only reads the repository, so it is safe for any pull request.
+name: validate
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Validate plans and configuration
+        # Also exercises the launcher: it builds its own virtualenv here.
+        run: tools/task validate
+      - name: Unit tests
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet -r tools/requirements.txt
+          "$RUNNER_TEMP/venv/bin/python" -m unittest discover -s tools/tests -t tools -v
+
+  # The tests must also pass on the oldest supported Python.
+  oldest-python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.10"
+      - run: pip install --quiet -r tools/requirements.txt
+      - run: python -m unittest discover -s tools/tests -t tools

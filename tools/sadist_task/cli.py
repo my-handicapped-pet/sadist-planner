@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import merge as mergelib
 from . import plan as planlib
-from . import preflight, status as statuslib, taskpr
+from . import preflight, status as statuslib, taskpr, validate
 from .gh import Ctx, parse_remote
 from .report import Report, Stop
 from .runner import CommandError, Runner
@@ -21,6 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status", help="current task, its PR, checks, and who acts next")
     sub.add_parser("list", help="open tasks")
+    sub.add_parser("validate", help="offline checks of plans and config files (no GitHub access)")
     s = sub.add_parser("switch", help="switch to another task's branch")
     s.add_argument("target", help="issue number, plan id, or branch")
     f = sub.add_parser("preflight", help="check (or with --reconcile, create) what a task needs")
@@ -59,6 +60,10 @@ def emit(args, payload, text: str) -> None:
 def main(argv: list[str] | None = None, ctx: Ctx | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.cmd == "validate":  # needs neither git nor GitHub
+            rep = validate.run(Path(args.root).resolve() if args.root else default_root())
+            emit(args, rep.to_dict(), rep.text())
+            return rep.exit_code
         ctx = ctx or make_ctx(args.root)
         if args.cmd == "status":
             s = statuslib.status(ctx)

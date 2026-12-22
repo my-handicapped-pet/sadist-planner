@@ -422,6 +422,7 @@ tools/task preflight --reconcile --plan 0001 --title "Add the thing"
                                   # start a task: labels, issue, linked branch, plan metadata
 tools/task pr [--summary-file F] [--ready]   # open or update the pull request
 tools/task merge --yes            # guarded merge, only on your explicit command
+tools/task validate               # offline checks of plans and config files
 ```
 
 A task is one plan file, one issue, one branch, and one pull request. The
@@ -475,6 +476,11 @@ its checkout itself. Things to know:
   (`sudo -iu sadist-agent`).
 - `task` is also the name of Taskwarrior and of go-task. If you have one
   installed, the function shadows it; pick another name such as `sp`.
+
+The workflow `.github/workflows/validate.yml` runs `tools/task validate` and
+the unit tests on every pull request (Python 3.12, and the tests on 3.10).
+It needs no secrets. To make it a merge requirement, add it as a required
+status check to the `develop` ruleset (repository admin).
 
 Run the tests (standard library only, no network):
 
