@@ -6,6 +6,7 @@ repos:
   my-handicapped-pet/sadist-planner:
     issue: 1
     branch: agents/1-agent-layout-and-plan
+    pr: 2
 ---
 
 # AI Orchestration
