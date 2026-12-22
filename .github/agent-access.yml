@@ -1,0 +1,18 @@
+# Who may start or steer the agents on GitHub.
+#
+# Read by the mention workflow and by the task commands (for example, to
+# check who applied the `approved` label). Read it from the default
+# branch only, never from a pull request branch: otherwise a pull request
+# could add its author to the list. Changes to this file need my review
+# like any other change.
+version: 1
+
+# The agent's own GitHub account. Its comments, labels, and pushes never
+# start a run, and its `approved` label never counts.
+agent_login: sadist-agent
+
+# Logins whose @sadist-agent mentions start a run and whose `approved`
+# label counts. Everyone else is ignored silently. Exact, case-insensitive
+# GitHub logins; no teams or wildcards.
+allowed_logins:
+  - ilyaukin
