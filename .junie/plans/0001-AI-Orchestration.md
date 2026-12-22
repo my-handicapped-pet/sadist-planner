@@ -379,6 +379,12 @@ It has two modes:
   pull request cannot exist before the branch has a
   commit, which is why it comes last.
 
+Checking the issue link needs care: once the pull request
+exists, GitHub drops the branch from the issue's list of
+linked branches (`gh issue develop --list`) and shows the
+pull request instead. After that, the link is verified
+through the pull request's closing reference to the issue.
+
 Reconcile is idempotent: a second run changes nothing.
 It creates missing objects, but never silently repairs
 contradictions. A closed issue, a deleted branch, a
