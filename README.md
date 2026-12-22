@@ -56,8 +56,9 @@ explicitly needs them.
  - [ ] Prepare dedicated GitHub and model-provider credentials for the agent
   user, as described below. The checked-in configurations default to
   Anthropic Claude Sonnet 5.5.
- - [ ] Install Python 3.10+ and PyYAML (`pip install -r tools/requirements.txt`);
-  the `task` commands need them.
+ - [ ] Install Python 3.10+ with the `venv` module (on Debian/Ubuntu:
+  `sudo apt install python3-venv`). The `task` commands build their own
+  virtualenv on first use, see [Task commands](#task-commands).
  - [ ] Install GitHub CLI (`gh`) if the session needs to create or update
   issues or pull requests.
  - [ ] Set `SADIST_HOME` to this repository's root, as described below.
@@ -409,8 +410,7 @@ GitHub operations are needed.
 `tools/task` does all the Git and GitHub bookkeeping that agents must not
 improvise: finding the current task, creating the issue, the linked branch
 and the pull request, and guarding the merge. Agents call it through their
-shell tool; you can run it yourself. Run it from the repository root.
-Every command accepts `--json` (before the command name) and sets the exit
+shell tool; you can run it yourself. Every command accepts `--json` (before the command name) and sets the exit
 code: 0 fine, 1 something is missing, 2 stopped (a human is needed).
 
 ```sh
@@ -432,6 +432,49 @@ unknown `agents/` branch, a PR number that disagrees with GitHub).
 `merge` refuses unless the `approved` label was applied by a login from
 `.github/agent-access.yml`, a login from that list approved the PR, checks
 are not failing or pending, the PR is not a draft, and `--yes` is given.
+
+#### Python environment
+
+`tools/task` is a standard-library launcher. On first use, and whenever
+`tools/requirements.txt` or the Python minor version changes, it builds or
+updates a private virtualenv, then re-runs itself inside it. `task
+preflight` reports this as the "python environment" check. Details:
+
+- The virtualenv lives outside the repository, per OS user:
+  `${XDG_CACHE_HOME:-~/.cache}/sadist-planner/venv` (override with
+  `SADIST_VENV`). Your user and `sadist-agent` therefore never write into
+  each other's environment, even in one shared checkout.
+- Simultaneous starts are serialized with a lock file.
+- If the virtualenv cannot be built (no `python3-venv`, no network), the
+  launcher says how to fix it and, if the system Python happens to have
+  PyYAML, carries on with that; preflight then reports the environment as
+  MISSING.
+- The commands always act on the checkout that contains the `tools/task`
+  being run, whatever the current directory is; relative paths in options
+  such as `--summary-file` are relative to where you are.
+
+#### Shortcut for your own shell
+
+In `~/.bashrc` (or `~/.zshrc`) of your personal user:
+
+```sh
+task() { "${SADIST_HOME:?SADIST_HOME is not set}/tools/task" "$@"; }
+```
+
+Use a function, not an alias: a shell alias is pasted in as text, so
+arguments end up after the closing parenthesis of `(cd ... && ...)` and
+the line is a syntax error. No `cd` is needed, since the launcher finds
+its checkout itself. Things to know:
+
+- A function in your profile exists only in your interactive shells.
+  Agents, scripts and Actions run `tools/task` by path.
+- It runs with *your* `gh` login and git identity, not `sadist-agent`'s.
+  That is right for `status`, `list` and `merge --yes` (a human act), but
+  `preflight --reconcile` or `pr` would create issues and pull requests in
+  your name. For those, use a `sadist-agent` shell
+  (`sudo -iu sadist-agent`).
+- `task` is also the name of Taskwarrior and of go-task. If you have one
+  installed, the function shadows it; pick another name such as `sp`.
 
 Run the tests (standard library only, no network):
 

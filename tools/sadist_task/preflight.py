@@ -28,6 +28,14 @@ def local_checks(ctx: Ctx, rep: Report) -> None:
     authed = has_gh and ctx.auth_ok()
     rep.add("GitHub authentication", "ok" if authed else "stop",
             "" if authed else "gh auth status failed; set GH_TOKEN for sadist-agent")
+    env = os.environ.get("SADIST_ENV_ACTION")
+    if env in ("created", "updated"):
+        rep.add("python environment", "ok", env)
+        rep.actions.append(f"{env} the python environment")
+    elif env == "ok":
+        rep.add("python environment", "ok")
+    elif env:
+        rep.add("python environment", "missing", env.removeprefix("fallback: ") + " (using system Python for now)")
     name = ctx.git("config", "user.name", check=False).out.strip()
     email = ctx.git("config", "user.email", check=False).out.strip()
     rep.add("git identity", "ok" if name and email else "stop",

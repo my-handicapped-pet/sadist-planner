@@ -16,7 +16,8 @@ from .runner import CommandError, Runner
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="task", description="Task commands for the agent delivery loop")
     p.add_argument("--json", action="store_true", help="machine-readable output")
-    p.add_argument("--root", default=".", help="repository root (default: current directory)")
+    p.add_argument("--root", default=None,
+                   help="repository root (default: the checkout that contains tools/task)")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status", help="current task, its PR, checks, and who acts next")
     sub.add_parser("list", help="open tasks")
@@ -37,8 +38,12 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def make_ctx(root: str) -> Ctx:
-    root_path = Path(root).resolve()
+def default_root() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
+def make_ctx(root: str | None) -> Ctx:
+    root_path = Path(root).resolve() if root else default_root()
     run = Runner(str(root_path))
     url = run.run(["git", "remote", "get-url", "origin"]).out
     repo = parse_remote(url)
