@@ -1,12 +1,15 @@
 ---
-plan: "0001"
-title: Restructure agent setup and rework the orchestration plan
+plan: '0001'
+title: Task command layer, templates and workflows (Phase I, slice I.a)
 base: develop
 repos:
   my-handicapped-pet/sadist-planner:
-    issue: 1
-    branch: agents/1-agent-layout-and-plan
-    pr: 2
+    issue: 3
+    branch: agents/3-task-command-layer
+done:
+- repo: my-handicapped-pet/sadist-planner
+  issue: 1
+  pr: 2
 ---
 
 # AI Orchestration
@@ -318,7 +321,7 @@ local or remote, can find everything that belongs to it:
 ```yaml
 ---
 plan: "0001"
-title: Short task title
+title: Task command layer, templates and workflows (Phase I, slice I.a)
 base: develop
 repos:
   my-handicapped-pet/sadist-planner:

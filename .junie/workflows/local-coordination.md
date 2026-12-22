@@ -25,6 +25,11 @@ Run these checks before an agent does Git or GitHub work:
    `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or the relevant provider token,
    when a run should mirror CI.
 
+`tools/task preflight` runs checks 1 and 3 to 7 and then compares the
+plan metadata with GitHub; use it instead of running them by hand. With
+`--reconcile` it creates the missing labels, issue, linked branch, plan
+metadata and pull request (see the README, "Task commands").
+
 If any check reveals unrelated user changes, authentication problems,
 missing tokens, or an unexpected branch, stop and ask the user how to
 proceed.
