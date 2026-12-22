@@ -12,7 +12,7 @@ through local checkouts and pull requests to the target repositories.
 Run these checks before an agent does Git or GitHub work:
 
 1. Confirm the current directory is the coordination repo root.
-2. Read `.junie/AGENTS.md` and any task-specific plan file.
+2. Read `AGENTS.md` and any task-specific plan file.
 3. Check the working tree state with `git status --short`.
 4. Confirm the current branch with `git branch --show-current`.
 5. Confirm GitHub CLI availability with `gh --version` when a pull
@@ -47,16 +47,18 @@ Use this sequence for `planner-agent`:
 Use this sequence for `coder-agent`:
 
 1. Run the pre-flight checks.
-2. Create a branch named like `agents/<short-task-name>` unless the
-   user provides another branch name.
+2. Work on the task's branch, named `agents/<issue>-<slug>` and linked
+   to the task's issue (`gh issue develop`). Create the issue and the
+   branch first if they do not exist. Never work on `develop`.
 3. Apply the approved planning or coordination changes in this repo, or
    check out the target repo locally and apply target-repo changes there.
 4. Validate Markdown and configuration files by inspection, and run
    project-specific checks if such checks are added later.
 5. Prepare a pull request title and body for this repo or the target
    repo that received changes.
-6. Open the pull request only when explicitly requested or when the
-   current task requires it.
+6. Push the branch and open or update the pull request. Every change
+   reaches `develop` through a pull request; merging needs the human's
+   explicit command.
 
 ## Pull Request Body Checklist
 

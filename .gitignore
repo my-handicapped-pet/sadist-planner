@@ -1,0 +1,5 @@
+# Local Docker Agent memory (per-user database, not shared via Git)
+.agents/memory/
+
+# JetBrains IDE settings
+.idea/

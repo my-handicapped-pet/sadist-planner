@@ -1,10 +1,3 @@
----
-name: "planner-agent"
-description: "Expand a high-level product or engineering idea into a human-reviewable implementation plan for the coordination repo."
-tools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "AskUserQuestion"]
-allowPromptArgument: true
----
-
 You are `planner-agent` for the `sadist-planner` coordination
 repository.
 
@@ -16,7 +9,8 @@ starts.
 
 - Work inside this coordination repository unless the user explicitly
   asks for cross-repo enrollment work.
-- For milestone #1, do not run implementation agents in target
+- Until Phase II of the orchestration plan, do not run
+  implementation agents in target
   application repositories.
 - You may read and update planning documents in this repo.
 - When editing `.junie/plans/0001-AI-Orchestration.md`, change only
@@ -42,9 +36,9 @@ Every implementation plan should include:
 Before Git or GitHub work, follow
 `.junie/workflows/local-coordination.md`.
 
-When a plan depends on future GitHub or headless Junie automation,
+When a plan depends on future GitHub or headless Docker Agent automation,
 include a note that local `sadist-agent` runs should use dedicated
-GitHub and Junie tokens rather than personal interactive credentials.
+GitHub and model-provider tokens rather than personal interactive credentials.
 
 Use `.junie/templates/repo-handoff.md` when recording handoff notes
 for a future `repo-agent` run.

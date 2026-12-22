@@ -6,9 +6,11 @@ agent-orchestration experiments around
 
 ## Running agents locally
 
-The local entry point is Docker Agent. Run one of the checked-in YAML
-configurations from this repository; each configuration loads its role
-instructions from the adjacent Markdown file in `.junie/agents/`.
+The local entry point is Docker Agent. A single checked-in
+configuration, `.agents/sadist.yaml`, defines both agents (`planner` and
+`coder`); each loads its role instructions from the adjacent Markdown
+file in `.agents/`. Pick the agent with `--agent`; `planner` is the
+default.
 
 Keep all agent definitions, issues, and CI jobs in this repository. If
 an agent needs to change another repository, it should check that repo
@@ -19,17 +21,35 @@ explicitly needs them.
 
 ### Directory layout
 
+- `AGENTS.md` holds the guidelines for every agent working in this repo;
+  both agents load it (`add_prompt_files`).
+- `.agents/` holds everything Docker Agent reads:
+  - `sadist.yaml` is the agent team configuration, including the slash
+    commands `/plan` (planner) and `/implement` (coder);
+  - `planner-agent.md` and `coder-agent.md` are the role instructions;
+  - `skills/<name>/SKILL.md` is where skills go (none yet; the agents
+    already have `skills: true`);
+  - `memory/` holds the agents' local memory database, see
+    [Agent memory](#agent-memory). It is Git-ignored.
+- `.github/agent-access.yml` lists the GitHub logins allowed to start
+  or steer agents (by mentioning `@sadist-agent`, or by applying the
+  `approved` label). Add a login there, through a reviewed pull request,
+  to let someone else trigger runs. It is read from the default branch
+  only. Local sessions do not use it.
 - `.junie/plans/` stores canonical human-facing planning artifacts.
 - `.junie/tracking/` stores internal agent task trackers, delivery-step
   status files, and execution notes.
-- `.junie/agents/`, `.junie/commands/`, `.junie/templates/`, and
-  `.junie/workflows/` store reusable agent instructions and workflow
-  contracts.
+- `.junie/templates/` and `.junie/workflows/` store the handoff template
+  and the workflow contracts the agents follow. They are plain Markdown;
+  no tool reads this directory automatically, the agent instructions
+  refer to the files by path.
 
 ### Prerequisites
 
  - [ ] Create a dedicated local OS user for agent runs, as described below.
  - [ ] Install Docker Agent and make sure `docker agent --help` works.
+ - [ ] Create the `sadist-agent` GitHub account and its tokens, as described in
+  [GitHub agent account](#github-agent-account).
  - [ ] Prepare dedicated GitHub and model-provider credentials for the agent
   user, as described below. The checked-in configurations default to
   Anthropic Claude Sonnet 5.5.
@@ -126,6 +146,82 @@ Check out
 [Installation](docs.docker.com/ai/docker-agent/getting-started/installation/)
 for more details.
 
+### GitHub agent account
+
+Agents act on GitHub as their own user, `sadist-agent`, not as you. The
+user is also the handle you mention (`@sadist-agent`) to start an agent
+from an issue or a comment. GitHub's terms allow one free *machine
+account* in addition to your personal one: a human creates it, accepts
+the terms, provides a valid email address, and remains responsible for
+what it does. A GitHub App is not a substitute, because it cannot be
+mentioned like a user.
+
+Only a human can do steps 1 to 4 (sign-up, email, two-factor
+authentication, and accepting invitations all need a person).
+
+1. **Create the account.** Sign up at <https://github.com/signup> in a
+   private browser window, so you do not touch your own session. Use a
+   separate email address that you can read; a plus address such as
+   `you+sadist-agent@example.com` works if your provider supports it.
+   Choose the username `sadist-agent` (it was free when this was written;
+   check `https://github.com/sadist-agent`).
+2. **Secure it.** Verify the email, enable two-factor authentication,
+   and keep the recovery codes in your password manager. Fill in the
+   profile with a note that this is a bot run by you.
+3. **Give it access.** As an owner of `my-handicapped-pet`, invite the
+   account to `sadist-planner` with the **Write** role (repository
+   *Settings > Collaborators and teams*, or organization *People*).
+   Never Admin. Log in as the agent and accept the invitation. A paid
+   plan may count the account as a seat; this repository is public.
+4. **Create tokens.** Logged in as `sadist-agent`, open *Settings >
+   Developer settings > Personal access tokens > Fine-grained tokens*.
+   Set the resource owner to the organization (an owner may need to
+   approve the token under the organization's token settings), select
+   only the repositories the agents work in, and grant:
+   - Contents: read and write;
+   - Issues: read and write;
+   - Pull requests: read and write;
+   - Metadata: read (always on);
+   - Workflows: read and write, only if agents may edit
+     `.github/workflows/` (pushes that touch workflow files are rejected
+     without it);
+   - Actions: read, plus write later when agents have to start workflows
+     in other repositories.
+
+   Set the shortest expiry you can live with. Make **two** tokens, one for
+   local runs and one for GitHub Actions, so that either can be revoked
+   alone.
+5. **Store them outside the repo.** The local token goes into the agent
+   OS user's environment as `GH_TOKEN` (see below). The Actions token
+   goes into the repository secrets (*Settings > Secrets and variables >
+   Actions*) as `SADIST_AGENT_TOKEN`, next to the model-provider key
+   (for example `ANTHROPIC_API_KEY`).
+6. **Set the commit identity** for the agent OS user, using the account's
+   noreply address:
+
+   ```sh
+   id=$(gh api users/sadist-agent --jq .id)
+   git config --global user.name "sadist-agent"
+   git config --global user.email "${id}+sadist-agent@users.noreply.github.com"
+   ```
+7. **Protect `develop`** (a ruleset or branch protection rule) so that
+   the agent's Write role cannot bypass your review: require a pull
+   request, at least one approval, and, once they exist, the validation
+   checks; block force pushes and direct pushes. The agent cannot approve
+   its own pull request, so your approval stays a real gate.
+
+Verify the setup as the agent OS user:
+
+```sh
+gh auth status
+gh api user --jq .login                    # sadist-agent
+gh api repos/my-handicapped-pet/sadist-planner \
+  --jq '.permissions | {push, admin}'      # push: true, admin: false
+```
+
+Fine-grained tokens expire. Renew them before the expiry date and update
+both places (the agent user's environment and the repository secret).
+
 ### GitHub and model credentials
 
 For parity with CI, prefer explicit tokens for `sadist-agent` instead
@@ -216,7 +312,7 @@ agent user's `~/.bashrc` (or `~/.profile`):
 ```sh
 echo 'export SADIST_HOME="/path/to/sadist-planner"' >> ~/.bashrc
 source ~/.bashrc
-test -f "$SADIST_HOME/.junie/agents/planner-agent.yaml" && echo ok
+test -f "$SADIST_HOME/.agents/sadist.yaml" && echo ok
 ```
 
 The agent user needs read/write access to that directory; see
@@ -229,13 +325,18 @@ Run agents from the repository root as the dedicated user:
 ```sh
 sudo -iu sadist-agent
 cd "$SADIST_HOME"
-docker agent run .junie/agents/planner-agent.yaml
+docker agent run .agents/sadist.yaml --agent planner
 ```
 
-The YAML files are the Docker Agent entry points. They load the adjacent
-Markdown role instructions and provide filesystem, shell, and
-interactive user-prompt tools. Run them in the full TUI when the agent
-may need clarification or a decision from you.
+`.agents/sadist.yaml` is the Docker Agent entry point. It loads the
+adjacent Markdown role instructions and provides filesystem, shell,
+interactive user-prompt, and memory tools. Run it in the full TUI when
+the agent may need clarification or a decision from you. Inside a
+session, `/plan` (planner) and `/implement` (coder) start the usual
+tasks.
+
+Start sessions from the repository root: `AGENTS.md` and skills in
+`.agents/skills/` are found relative to the working directory.
 
 ### `planner-agent`
 
@@ -245,17 +346,17 @@ into a human-reviewable plan.
 Run in the project root:
 
 ```sh
-docker agent run .junie/agents/planner-agent.yaml
+docker agent run .agents/sadist.yaml --agent planner
 ```
 
-The YAML config loads `.junie/agents/planner-agent.md`, which uses
+The `planner` agent loads `.agents/planner-agent.md`, which uses
 `.junie/templates/repo-handoff.md` when needed and refers to
 `.junie/workflows/local-coordination.md` before Git or GitHub work. If
 the planning task is not provided in the initial message, the agent can
 ask for it in the interactive TUI. You can also pass the task directly:
 
 ```sh
-docker agent run .junie/agents/planner-agent.yaml "Plan this idea: <describe the idea>"
+docker agent run .agents/sadist.yaml --agent planner "Plan this idea: <describe the idea>"
 ```
 
 The expected output is a canonical Markdown plan under `.junie/plans/`
@@ -273,30 +374,52 @@ request there.
 Run in the project root:
 
 ```sh
-docker agent run .junie/agents/coder-agent.yaml
+docker agent run .agents/sadist.yaml --agent coder
 ```
 
-The YAML config loads `.junie/agents/coder-agent.md` and runs the
+The `coder` agent loads `.agents/coder-agent.md` and runs the
 pre-flight checks in `.junie/workflows/local-coordination.md` before Git
 or GitHub work. If the approved task is not provided in the initial
 message, the agent can ask for it in the interactive TUI. Pass an
 approved task directly when needed:
 
 ```sh
-docker agent run .junie/agents/coder-agent.yaml "Implement this approved change: <describe the change>"
+docker agent run .agents/sadist.yaml --agent coder "Implement this approved change: <describe the change>"
 ```
 
 For fully specified non-interactive work, use `--exec` and do not rely
 on follow-up questions or confirmations:
 
 ```sh
-docker agent run --exec .junie/agents/planner-agent.yaml "Create a plan for <fully specified task>"
+docker agent run --exec .agents/sadist.yaml --agent planner "Create a plan for <fully specified task>"
 ```
 
 Before branch or pull request work, `coder-agent` should confirm the repo
 root, read the local guidelines, inspect `git status --short`, confirm
 the current branch, and check `gh --version` plus `gh auth status` when
 GitHub operations are needed.
+
+### Agent memory
+
+Both agents have Docker Agent's `memory` toolset. It is a small SQLite
+database of short text notes (optionally with a category such as
+`preference`, `fact`, or `project`), stored in `.agents/memory/memory.db`
+and shared by `planner` and `coder`. The file does not exist until the
+first note is saved.
+
+- The agent decides when to use it, through the tools `add_memory`,
+  `get_memories`, `search_memories`, `update_memory`, and
+  `delete_memory`. Nothing is written automatically. To store something,
+  tell the agent, for example "remember that we merge with squash".
+- It is meant for durable preferences and lessons across your local
+  sessions. It is not a place for task state or decisions: those belong
+  in the plan, the issue, and the pull request, where other runs and
+  other people can see them.
+- It is local to the checkout and the agent OS user, and it is
+  Git-ignored. GitHub Actions runs start with no memory.
+- To inspect it, ask the agent to list its memories, or run
+  `docker agent debug tool .agents/sadist.yaml get_memories`.
+  To reset it, delete `.agents/memory/`.
 
 ### Notes
 
@@ -306,5 +429,7 @@ GitHub operations are needed.
   checkouts and prepare pull requests to the target repositories.
 - Do not add AI-agent setup to target repositories except for
   repo-specific skills when explicitly needed.
-- Pull requests, pushes, and commits should happen only when explicitly
-  requested by the current task.
+- Every change reaches `develop` through a pull request; `develop` is
+  protected. Agents commit, push, and open pull requests on their own
+  task branch (`agents/<issue>-<slug>`) without separate requests, but
+  merge only on your explicit command.
