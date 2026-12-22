@@ -1,6 +1,6 @@
 ---
 plan: '0001'
-title: Task command layer, templates and workflows (Phase I, slice I.a)
+title: "Phase I orchestration tooling: commands, agent wiring, templates, workflows"
 base: develop
 repos:
   my-handicapped-pet/sadist-planner:
@@ -322,7 +322,7 @@ local or remote, can find everything that belongs to it:
 ```yaml
 ---
 plan: "0001"
-title: Task command layer, templates and workflows (Phase I, slice I.a)
+title: "Phase I orchestration tooling: commands, agent wiring, templates, workflows"
 base: develop
 repos:
   my-handicapped-pet/sadist-planner:
