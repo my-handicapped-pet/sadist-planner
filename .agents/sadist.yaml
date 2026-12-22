@@ -1,0 +1,49 @@
+# Agent team for the sadist-planner coordination repo.
+#
+# Run from the repository root; the first agent is the default:
+#   docker agent run .agents/sadist.yaml                   # planner
+#   docker agent run .agents/sadist.yaml --agent coder
+version: 16
+
+agents:
+  planner:
+    model: anthropic/claude-sonnet-5-5
+    description: Expand a product or engineering idea into a human-reviewable implementation plan.
+    instruction_file: planner-agent.md
+    add_prompt_files:
+      - AGENTS.md
+    skills: true
+    commands:
+      plan:
+        description: Start a planning task
+        instruction: |
+          Handle a planning task as `planner-agent`.
+          Use .junie/templates/repo-handoff.md when a repo handoff is needed.
+          If the task involves Git or GitHub work, run the pre-flight checks in
+          .junie/workflows/local-coordination.md first.
+          Ask me for the planning task or source file if it was not provided yet.
+    toolsets: &toolsets
+      - type: filesystem
+      - type: shell
+      - type: user_prompt
+      # Local, per-user notes the agent chooses to keep across sessions.
+      # The path is relative to this file. Git-ignored; created on first use.
+      - type: memory
+        path: memory/memory.db
+
+  coder:
+    model: anthropic/claude-sonnet-5-5
+    description: Implement approved repo-scoped work, run checks, and prepare changes for human review.
+    instruction_file: coder-agent.md
+    add_prompt_files:
+      - AGENTS.md
+    skills: true
+    commands:
+      implement:
+        description: Start an approved repo-scoped task
+        instruction: |
+          Implement an approved repo-scoped task as `coder-agent`.
+          Run the pre-flight checks in .junie/workflows/local-coordination.md
+          before any Git or GitHub work.
+          Ask me for the approved task if it was not provided yet.
+    toolsets: *toolsets
