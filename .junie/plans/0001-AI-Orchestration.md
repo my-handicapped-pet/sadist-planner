@@ -6,6 +6,7 @@ repos:
   my-handicapped-pet/sadist-planner:
     issue: 3
     branch: agents/3-task-command-layer
+    pr: 4
 done:
 - repo: my-handicapped-pet/sadist-planner
   issue: 1
