@@ -36,6 +36,9 @@ explicitly needs them.
   `approved` label). Add a login there, through a reviewed pull request,
   to let someone else trigger runs. It is read from the default branch
   only. Local sessions do not use it.
+- `tools/` holds the `task` command layer (Python), see
+  [Task commands](#task-commands), with its tests in `tools/tests/`.
+- `.github/labels.yml` lists the labels the task commands rely on.
 - `.junie/plans/` stores canonical human-facing planning artifacts.
 - `.junie/tracking/` stores internal agent task trackers, delivery-step
   status files, and execution notes.
@@ -52,7 +55,10 @@ explicitly needs them.
   [GitHub agent account](#github-agent-account).
  - [ ] Prepare dedicated GitHub and model-provider credentials for the agent
   user, as described below. The checked-in configurations default to
-  Anthropic Claude Sonnet 5.5.
+  Anthropic Claude Sonnet 5.6.
+ - [ ] Install Python 3.10+ with the `venv` module (on Debian/Ubuntu:
+  `sudo apt install python3-venv`). The `task` commands build their own
+  virtualenv on first use, see [Task commands](#task-commands).
  - [ ] Install GitHub CLI (`gh`) if the session needs to create or update
   issues or pull requests.
  - [ ] Set `SADIST_HOME` to this repository's root, as described below.
@@ -398,6 +404,134 @@ Before branch or pull request work, `coder-agent` should confirm the repo
 root, read the local guidelines, inspect `git status --short`, confirm
 the current branch, and check `gh --version` plus `gh auth status` when
 GitHub operations are needed.
+
+### Task commands
+
+`tools/task` does all the Git and GitHub bookkeeping that agents must not
+improvise: finding the current task, creating the issue, the linked branch
+and the pull request, and guarding the merge. Agents call it through their
+shell tool; you can run it yourself. Every command accepts `--json` (before the command name) and sets the exit
+code: 0 fine, 1 something is missing, 2 stopped (a human is needed).
+
+```sh
+tools/task status                 # current task, PR, checks, who acts next
+tools/task list                   # open tasks
+tools/task switch 3               # to another task (issue number, plan id, or branch)
+tools/task preflight              # read-only: what is missing?
+tools/task preflight --reconcile --plan 0001 --title "Add the thing"
+                                  # start a task: labels, issue, linked branch, plan metadata
+tools/task pr [--summary-file F] [--ready]   # open or update the pull request
+tools/task merge --yes            # guarded merge, only on your explicit command
+tools/task validate               # offline checks of plans and config files
+```
+
+A task is one plan file, one issue, one branch, and one pull request. The
+plan's front matter holds their identifiers; the current task is the plan
+whose `branch` equals the current branch. `preflight --reconcile` only
+creates what is missing and stops on contradictions (a closed issue, an
+unknown `agents/` branch, a PR number that disagrees with GitHub).
+`merge` refuses unless the `approved` label was applied by a login from
+`.github/agent-access.yml`, a login from that list approved the PR, checks
+are not failing or pending, the PR is not a draft, and `--yes` is given.
+
+#### Python environment
+
+`tools/task` is a standard-library launcher. On first use, and whenever
+`tools/requirements.txt` or the Python minor version changes, it builds or
+updates a private virtualenv, then re-runs itself inside it. `task
+preflight` reports this as the "python environment" check. Details:
+
+- The virtualenv lives outside the repository, per OS user:
+  `${XDG_CACHE_HOME:-~/.cache}/sadist-planner/venv` (override with
+  `SADIST_VENV`). Your user and `sadist-agent` therefore never write into
+  each other's environment, even in one shared checkout.
+- Simultaneous starts are serialized with a lock file.
+- If the virtualenv cannot be built (no `python3-venv`, no network), the
+  launcher says how to fix it and, if the system Python happens to have
+  PyYAML, carries on with that; preflight then reports the environment as
+  MISSING.
+- The commands always act on the checkout that contains the `tools/task`
+  being run, whatever the current directory is; relative paths in options
+  such as `--summary-file` are relative to where you are.
+
+#### Shortcut for your own shell
+
+In `~/.bashrc` (or `~/.zshrc`) of your personal user:
+
+```sh
+task() { "${SADIST_HOME:?SADIST_HOME is not set}/tools/task" "$@"; }
+```
+
+Use a function, not an alias: a shell alias is pasted in as text, so
+arguments end up after the closing parenthesis of `(cd ... && ...)` and
+the line is a syntax error. No `cd` is needed, since the launcher finds
+its checkout itself. Things to know:
+
+- A function in your profile exists only in your interactive shells.
+  Agents, scripts and Actions run `tools/task` by path.
+- It runs with *your* `gh` login and git identity, not `sadist-agent`'s.
+  That is right for `status`, `list` and `merge --yes` (a human act), but
+  `preflight --reconcile` or `pr` would create issues and pull requests in
+  your name. For those, use a `sadist-agent` shell
+  (`sudo -iu sadist-agent`).
+- `task` is also the name of Taskwarrior and of go-task. If you have one
+  installed, the function shadows it; pick another name such as `sp`.
+
+The workflow `.github/workflows/validate.yml` runs `tools/task validate` and
+the unit tests on every pull request (Python 3.12, and the tests on 3.10).
+It needs no secrets. To make it a merge requirement, add it as a required
+status check to the `develop` ruleset (repository admin).
+
+Run the tests (standard library only, no network):
+
+```sh
+python3 -m unittest discover -s tools/tests -t tools
+```
+
+### Starting an agent from GitHub
+
+`.github/workflows/agent-mention.yml` starts a headless agent when someone
+mentions `@sadist-agent` in an issue (title or body), an issue comment, or a
+pull request comment. The first word after the mention may name the action:
+`plan`, `implement`, `status` or `merge`; without one, the task decides
+(`implement` if the issue has the `approved` label, otherwise `plan`).
+Examples: `@sadist-agent plan`, `@sadist-agent status`, `@sadist-agent merge`.
+
+How it behaves:
+
+- Only logins in `.github/agent-access.yml` start anything. Everyone else,
+  and the agent's own comments, are ignored silently. The decision is made
+  by `tools/task mention` (tested), using the file from the default branch.
+- The workflow only starts the agent. The agent creates the issue, branch,
+  labels and pull request itself through the `task_*` tools, with the
+  `sadist-agent` token, exactly as in a local session.
+- A headless agent cannot ask in a terminal. It asks in an issue comment
+  and sets `needs-human`; your reply, mentioning `@sadist-agent`, starts a
+  new run, which rebuilds its context from the issue, the plan and the PR.
+- One run per issue at a time, 30 minutes at most. A failed or timed-out
+  run is reported on the issue.
+- Workflows run from the default branch, so a change to this workflow only
+  takes effect after it is merged into `develop`.
+
+To enable it (repository admin, once): add the repository secrets
+`SADIST_AGENT_TOKEN` (the Actions token of the `sadist-agent` account,
+see [GitHub agent account](#github-agent-account)) and `ANTHROPIC_API_KEY`.
+Without them the run fails with a clear error.
+
+Read this before enabling it. In a headless run nobody can approve tool
+calls, so the agent runs with `--safety autonomous`, including shell
+access, and its input includes text written by others. The protection is
+around the agent, so make sure it is in place first:
+
+- The agent token is limited to this repository, and the account has the
+  Write role, not Admin.
+- `develop` is protected **and requires at least one approving review**.
+  Today the ruleset requires zero, which would let a compromised run merge
+  its own pull request with `gh`. Set it to 1: the agent cannot approve its
+  own pull request.
+- The prompt marks issue text as untrusted data, and the workflow never
+  interpolates it into a shell command (`task validate` checks this), but
+  prompt injection cannot be ruled out by instructions alone.
 
 ### Agent memory
 

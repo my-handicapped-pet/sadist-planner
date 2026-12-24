@@ -1,0 +1,11 @@
+# Labels the task commands rely on. `task preflight --reconcile` creates
+# the missing ones; existing labels are never changed or deleted.
+- name: approved
+  color: 0e8a16
+  description: Plan approved by a human; implementation may start
+- name: needs-human
+  color: d93f0b
+  description: An agent is waiting for a human decision
+- name: agent:working
+  color: fbca04
+  description: An agent run is active on this task

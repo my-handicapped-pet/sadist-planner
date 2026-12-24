@@ -1,0 +1,128 @@
+# Starts a headless agent when an allowlisted login mentions @sadist-agent in
+# an issue, an issue comment or a pull request comment.
+#
+# This workflow ONLY starts the agent. It creates no issues, branches, labels
+# or pull requests itself: the agent does that through the task_* tools, the
+# same way as in a local session.
+#
+# Security model (the repository is public, so anyone can write a mention):
+#  - the decision is made by `tools/task mention`, from the default branch,
+#    against .github/agent-access.yml (also read from the default branch);
+#  - job `decide` has no secrets; job `run` starts only if it said yes;
+#  - issue and comment text never reaches a shell: it is read from the event
+#    file and passed to the agent as quoted, untrusted data;
+#  - the agent acts as the sadist-agent machine account, with a token limited
+#    to this repository. Events made with GITHUB_TOKEN would not start other
+#    workflows (checks), so the account's own token is required.
+#
+# Required repository secrets: SADIST_AGENT_TOKEN, ANTHROPIC_API_KEY.
+name: agent-mention
+
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  decide:
+    # Cheap pre-filter; the real decision is made by the task command below.
+    if: >-
+      github.event_name == 'issue_comment' && contains(github.event.comment.body, '@sadist-agent')
+      || github.event_name == 'issues' && (contains(github.event.issue.body, '@sadist-agent')
+      || contains(github.event.issue.title, '@sadist-agent'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.mention.outputs.run }}
+      issue: ${{ steps.mention.outputs.issue }}
+      reason: ${{ steps.mention.outputs.reason }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - id: mention
+        run: >-
+          tools/task mention
+          --event-name "$GITHUB_EVENT_NAME"
+          --event-file "$GITHUB_EVENT_PATH"
+          --github-output
+
+  run:
+    needs: decide
+    if: needs.decide.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # One agent run per issue or pull request at a time. A newer request
+    # waits; it does not cancel a run that is pushing commits.
+    concurrency:
+      group: agent-${{ needs.decide.outputs.issue }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.SADIST_AGENT_TOKEN }}
+      ISSUE: ${{ needs.decide.outputs.issue }}
+      DOCKER_AGENT_VERSION: v1.171.0
+      DOCKER_AGENT_SHA256: f59be52becdf5c760a4b690a74bdfc755e9a23c54f69c45740e090f68c7d3969
+    steps:
+      - name: Check secrets
+        env:
+          MODEL_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          [ -n "$GH_TOKEN" ] || { echo "::error::secret SADIST_AGENT_TOKEN is not set"; exit 1; }
+          [ -n "$MODEL_KEY" ] || { echo "::error::secret ANTHROPIC_API_KEY is not set"; exit 1; }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Install Docker Agent (pinned, checksum verified)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/docker-agent" \
+            "https://github.com/docker/docker-agent/releases/download/${DOCKER_AGENT_VERSION}/docker-agent-linux-amd64"
+          echo "${DOCKER_AGENT_SHA256}  $RUNNER_TEMP/docker-agent" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/docker-agent"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Act as sadist-agent
+        run: |
+          gh auth setup-git
+          id=$(gh api user --jq .id)
+          git config --global user.name "sadist-agent"
+          git config --global user.email "${id}+sadist-agent@users.noreply.github.com"
+      - name: Build the prompt
+        id: mention
+        run: >-
+          tools/task mention
+          --event-name "$GITHUB_EVENT_NAME"
+          --event-file "$GITHUB_EVENT_PATH"
+          --prompt-file "$RUNNER_TEMP/prompt.md"
+          --github-output
+      - name: Mark the task as being worked on
+        if: steps.mention.outputs.run == 'true'
+        run: tools/task label add agent:working --issue "$ISSUE" || true
+      - name: Run the agent
+        if: steps.mention.outputs.run == 'true'
+        env:
+          AGENT: ${{ steps.mention.outputs.agent }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        # No one can approve tool calls in a headless run, so they are
+        # auto-approved. The guards are around the agent: a token limited to
+        # this repository, a protected `develop`, and the task commands.
+        run: >-
+          docker-agent run .agents/sadist.yaml --agent "$AGENT"
+          --exec --safety autonomous - < "$RUNNER_TEMP/prompt.md"
+      - name: Clear the working label
+        if: always() && steps.mention.outputs.run == 'true'
+        run: tools/task label remove agent:working --issue "$ISSUE" || true
+      - name: Report a failed run on the issue
+        if: failure() && steps.mention.outputs.run == 'true'
+        run: |
+          printf '%s\n' "The agent run failed or timed out: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            | tools/task comment --issue "$ISSUE" --needs-human

@@ -1,12 +1,16 @@
 ---
-plan: "0001"
-title: Restructure agent setup and rework the orchestration plan
+plan: '0001'
+title: "Phase I orchestration tooling: commands, agent wiring, templates, workflows"
 base: develop
 repos:
   my-handicapped-pet/sadist-planner:
-    issue: 1
-    branch: agents/1-agent-layout-and-plan
-    pr: 2
+    issue: 3
+    branch: agents/3-task-command-layer
+    pr: 4
+done:
+- repo: my-handicapped-pet/sadist-planner
+  issue: 1
+  pr: 2
 ---
 
 # AI Orchestration
@@ -207,7 +211,7 @@ defined in the YAML. `skills/` is for skills (enabled in
 the config), and `memory/` is a Git-ignored local database
 of notes (see the README). The guidelines for all agents
 are in `AGENTS.md` at the repo root. The default model is
-`anthropic/claude-sonnet-5-5`; another one can be chosen
+`anthropic/claude-sonnet-5-6`; another one can be chosen
 with `--model`. Instructions describe intended behavior
 only; they do not restrict what the tools can do.
 

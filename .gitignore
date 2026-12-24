@@ -3,3 +3,7 @@
 
 # JetBrains IDE settings
 .idea/
+
+# Python
+__pycache__/
+.venv/

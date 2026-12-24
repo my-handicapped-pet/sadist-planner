@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Launcher: `tools/task <command>`.
+
+Builds or updates a private virtualenv on first use (see
+sadist_task/bootstrap.py), then re-runs itself inside it. The commands act
+on the checkout that contains this file, wherever they are started from.
+"""
+import importlib.util
+import os
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+if sys.version_info < (3, 10):
+    sys.exit("task needs Python 3.10 or newer")
+
+from sadist_task import bootstrap  # noqa: E402  (standard library only)
+
+
+def run_cli() -> None:
+    from sadist_task.cli import main
+    sys.exit(main())
+
+
+venv = bootstrap.venv_dir()
+if Path(sys.prefix).resolve() == venv.resolve():
+    run_cli()
+try:
+    action = bootstrap.ensure(HERE / "requirements.txt", venv)
+except bootstrap.EnvError as e:
+    if importlib.util.find_spec("yaml") is None:
+        sys.exit(f"task: {e}")
+    # Degrade instead of blocking: the system PyYAML will do for now.
+    os.environ["SADIST_ENV_ACTION"] = f"fallback: {e}"
+    run_cli()
+if action != "ok":
+    print(f"task: python environment {action} at {venv}", file=sys.stderr)
+py = str(bootstrap.venv_python(venv))
+os.execve(py, [py, str(Path(__file__).resolve()), *sys.argv[1:]],
+          {**os.environ, "SADIST_ENV_ACTION": action})

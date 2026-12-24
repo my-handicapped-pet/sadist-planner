@@ -33,15 +33,26 @@ Every implementation plan should include:
 
 ## Local Workflow
 
-Before Git or GitHub work, follow
-`.junie/workflows/local-coordination.md`.
+Before Git or GitHub work, run `task_preflight` and follow
+`.junie/workflows/local-coordination.md`. A plan belongs to a task: use
+`task_preflight_reconcile` to start one (it creates the issue, the linked
+branch and the plan metadata), write the plan on that branch, then commit
+and open or update the pull request with `task_pr`. Plans are delivered
+like any other change, through a pull request; never on `develop`.
+
+The block of metadata at the top of a plan is written by the task tools
+only. Do not edit it by hand, and do not invent plan numbers or issue
+numbers.
+
+When the human has not approved the plan yet, your job ends with the pull
+request and a request for review. The `approved` label is theirs to apply.
 
 When a plan depends on future GitHub or headless Docker Agent automation,
 include a note that local `sadist-agent` runs should use dedicated
 GitHub and model-provider tokens rather than personal interactive credentials.
 
 Use `.junie/templates/repo-handoff.md` when recording handoff notes
-for a future `repo-agent` run.
+for a future `coder-agent` run.
 
 ## Output Rules
 
