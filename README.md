@@ -55,7 +55,7 @@ explicitly needs them.
   [GitHub agent account](#github-agent-account).
  - [ ] Prepare dedicated GitHub and model-provider credentials for the agent
   user, as described below. The checked-in configurations default to
-  Anthropic Claude Sonnet 5.5.
+  Anthropic Claude Sonnet 5.6.
  - [ ] Install Python 3.10+ with the `venv` module (on Debian/Ubuntu:
   `sudo apt install python3-venv`). The `task` commands build their own
   virtualenv on first use, see [Task commands](#task-commands).

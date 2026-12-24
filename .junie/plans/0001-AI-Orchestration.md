@@ -211,7 +211,7 @@ defined in the YAML. `skills/` is for skills (enabled in
 the config), and `memory/` is a Git-ignored local database
 of notes (see the README). The guidelines for all agents
 are in `AGENTS.md` at the repo root. The default model is
-`anthropic/claude-sonnet-5-5`; another one can be chosen
+`anthropic/claude-sonnet-5-6`; another one can be chosen
 with `--model`. Instructions describe intended behavior
 only; they do not restrict what the tools can do.
 

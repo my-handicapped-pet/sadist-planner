@@ -7,7 +7,7 @@ version: 16
 
 agents:
   planner:
-    model: anthropic/claude-sonnet-5-5
+    model: anthropic/claude-sonnet-5-6
     description: Expand a product or engineering idea into a human-reviewable implementation plan.
     instruction_file: planner-agent.md
     add_prompt_files:
@@ -32,7 +32,7 @@ agents:
         path: memory/memory.db
 
   coder:
-    model: anthropic/claude-sonnet-5-5
+    model: anthropic/claude-sonnet-5-6
     description: Implement approved repo-scoped work, run checks, and prepare changes for human review.
     instruction_file: coder-agent.md
     add_prompt_files:
