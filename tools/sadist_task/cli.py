@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import merge as mergelib
 from . import plan as planlib
+from . import agent_tool
 from . import mention as mentionlib
 from . import preflight, status as statuslib, taskpr, validate
 from .gh import Ctx, parse_remote
@@ -48,6 +49,8 @@ def build_parser() -> argparse.ArgumentParser:
     mn.add_argument("--event-file", required=True)
     mn.add_argument("--prompt-file", help="write the agent prompt here when the decision is to run")
     mn.add_argument("--github-output", action="store_true", help="append key=value lines to $GITHUB_OUTPUT")
+    at = sub.add_parser("agent-tool", help="internal: run a task command from the agent's script tools")
+    at.add_argument("tool", choices=agent_tool.TOOLS)
     m = sub.add_parser("merge", help="guarded merge")
     m.add_argument("--yes", action="store_true", help="the human explicitly asked for this merge")
     m.add_argument("--method", choices=["merge", "squash", "rebase"], default="merge")
@@ -77,6 +80,8 @@ def main(argv: list[str] | None = None, ctx: Ctx | None = None) -> int:
     try:
         if args.cmd == "mention":
             return _mention(args)
+        if args.cmd == "agent-tool":
+            return _agent_tool(args)
         if args.cmd == "validate":  # needs neither git nor GitHub
             rep = validate.run(Path(args.root).resolve() if args.root else default_root())
             emit(args, rep.to_dict(), rep.text())
@@ -184,3 +189,19 @@ def _mention(args) -> int:
     print(json.dumps(d.public(), indent=2) if args.json else
           f"{'RUN ' if d.run else 'skip'} {d.reason}" + (f" -> {d.agent}" if d.run else ""))
     return 0
+
+
+def _agent_tool(args) -> int:
+    import os
+    files: list[str] = []
+    try:
+        argv = agent_tool.argv_for(args.tool, os.environ, files)
+        return main((["--json"] if args.json else []) + (["--root", args.root] if args.root else []) + argv)
+    except Stop as e:
+        rep = Report()
+        rep.add("stopped", "stop", str(e))
+        emit(args, rep.to_dict(), rep.text())
+        return 2
+    finally:
+        for f in files:
+            Path(f).unlink(missing_ok=True)

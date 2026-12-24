@@ -1,0 +1,39 @@
+name: Task
+description: A change for the agents to plan and implement
+title: "[Task] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the change. To start the planner, mention `@sadist-agent`
+        in the text below (only allowlisted logins can start agents, see
+        `.github/agent-access.yml`). Do not paste secrets.
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should be true when this is done, and why.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and non-goals
+      description: What is included, and what is explicitly not.
+  - type: textarea
+    id: repos
+    attributes:
+      label: Affected repositories
+      description: This repo, or others that need changes (Phase II).
+      placeholder: my-handicapped-pet/sadist-planner
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Checkable statements.
+      placeholder: "- [ ] ..."
+  - type: textarea
+    id: agent
+    attributes:
+      label: Start the agent (optional)
+      description: "For example: `@sadist-agent plan`."

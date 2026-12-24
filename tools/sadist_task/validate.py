@@ -91,6 +91,34 @@ def check_access(root: Path, rep: Report) -> None:
     rep.add(".github/agent-access.yml", "stop" if problems else "ok", "; ".join(problems))
 
 
+# Docker Agent drops a script tool whose `cmd` is not a plain command line or
+# whose args are not declared, without any warning. This is what we rely on.
+TASK_TOOLS = ("task_status", "task_list", "task_switch", "task_validate", "task_preflight",
+              "task_preflight_reconcile", "task_pr", "task_comment", "task_label", "task_merge")
+
+
+def _script_problems(agents: dict, root: Path) -> list[str]:
+    problems = []
+    for name, agent in agents.items():
+        tools = {}
+        for ts in (agent or {}).get("toolsets") or []:
+            if isinstance(ts, dict) and ts.get("type") == "script":
+                tools.update(ts.get("shell") or {})
+        for tool in TASK_TOOLS:
+            if tool not in tools:
+                problems.append(f"{name}: tool {tool} is missing")
+        for tool, spec in tools.items():
+            cmd = (spec or {}).get("cmd", "")
+            args = (spec or {}).get("args") or {}
+            for var in sorted(set(re.findall(r"\$\{?([a-z_][a-z0-9_]*)\b", cmd))):
+                if var in ("target", "body", "summary", "ready", "plan", "title", "issue", "op", "name",
+                           "needs_human") and var not in args:
+                    problems.append(f"{name}: {tool} uses ${var} but does not declare it in args")
+            if "\n" in cmd.strip() and "set --" in cmd:
+                problems.append(f"{name}: {tool} builds its command line in shell; use agent-tool")
+    return problems
+
+
 def check_agents(root: Path, rep: Report) -> None:
     path = root / ".agents/sadist.yaml"
     if not path.exists():
@@ -111,6 +139,7 @@ def check_agents(root: Path, rep: Report) -> None:
             instr = agent.get("instruction_file")
             if instr and not (path.parent / instr).exists():
                 problems.append(f"{name}: instruction_file {instr} not found")
+    problems += _script_problems(agents if isinstance(agents, dict) else {}, root)
     rep.add(".agents/sadist.yaml", "stop" if problems else "ok", "; ".join(problems))
 
 

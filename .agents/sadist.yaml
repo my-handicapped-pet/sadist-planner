@@ -3,6 +3,11 @@
 # Run from the repository root; the first agent is the default:
 #   docker agent run .agents/sadist.yaml                   # planner
 #   docker agent run .agents/sadist.yaml --agent coder
+#
+# Both agents share the same tools and the same slash commands. The task_*
+# tools are thin wrappers over tools/task: every Git and GitHub operation
+# of the delivery loop goes through them. Arguments reach the scripts as
+# environment variables, never as shell text.
 version: 16
 
 agents:
@@ -14,13 +19,32 @@ agents:
       - AGENTS.md
     skills: true
     commands:
+      # Shared with the coder through the merge key below.
+      <<: &commands
+        status:
+          description: Show the current task, its PR and who acts next
+          instruction: |
+            Call task_status and summarize it for me: the task, the PR and checks,
+            and who must act next.
+        tasks:
+          description: List the open tasks
+          instruction: Call task_list and show the result.
+        switch:
+          description: Switch to another task (issue number, plan id or branch)
+          instruction: |
+            Switch to the task I name after the command (an issue number, a plan id
+            or a branch); ask me if I did not name one. Call task_switch, then
+            task_status.
+        preflight:
+          description: Check what the current task is missing
+          instruction: |
+            Call task_preflight (read-only) and explain what is missing. Do not
+            reconcile unless I ask you to.
       plan:
         description: Start a planning task
         instruction: |
-          Handle a planning task as `planner-agent`.
+          Handle a planning task as `planner-agent`. Start with task_preflight.
           Use .junie/templates/repo-handoff.md when a repo handoff is needed.
-          If the task involves Git or GitHub work, run the pre-flight checks in
-          .junie/workflows/local-coordination.md first.
           Ask me for the planning task or source file if it was not provided yet.
     toolsets: &toolsets
       - type: filesystem
@@ -30,6 +54,119 @@ agents:
       # The path is relative to this file. Git-ignored; created on first use.
       - type: memory
         path: memory/memory.db
+      - type: script
+        shell:
+          task_status:
+            description: >-
+              Current task (from the current branch): plan, issue, labels, PR, checks,
+              approvals, and who must act next. Read-only.
+            cmd: |
+              "$(git rev-parse --show-toplevel)/tools/task" status
+          task_list:
+            description: Open tasks, one line each. Read-only.
+            cmd: |
+              "$(git rev-parse --show-toplevel)/tools/task" list
+          task_switch:
+            description: >-
+              Switch to another task's branch. Refuses when the working tree has
+              uncommitted changes.
+            cmd: |
+              "$(git rev-parse --show-toplevel)/tools/task" switch "$target"
+            args:
+              target:
+                type: string
+                description: Issue number, plan id, or branch name.
+            required: [target]
+          task_validate:
+            description: >-
+              Offline checks of plan metadata and configuration files. Run it before
+              pushing. Exit code 0 means clean.
+            cmd: |
+              "$(git rev-parse --show-toplevel)/tools/task" validate
+          task_preflight:
+            description: >-
+              Pre-flight, read-only: repo root, GitHub auth, git identity, python
+              environment, labels, issue, branch and PR of the current task.
+              Exit code 0 fine, 1 something is missing, 2 stop and ask a human.
+            cmd: |
+              "$(git rev-parse --show-toplevel)/tools/task" preflight
+          task_preflight_reconcile:
+            description: >-
+              Create what the task is missing, idempotently: labels, issue, linked
+              branch, plan metadata, pull request. To start a task from `develop`
+              give a title, or the number of an issue a human already opened. Stops
+              (exit 2) on contradictions instead of repairing them; then ask a human.
+            cmd: |
+              "$(git rev-parse --show-toplevel)/tools/task" agent-tool preflight_reconcile
+            args:
+              plan:
+                type: string
+                description: Plan id, e.g. 0001. Optional when only one plan exists.
+              title:
+                type: string
+                description: Title of the new task. Optional when adopting an issue.
+              issue:
+                type: string
+                description: Number of an existing open issue to adopt as the task.
+          task_pr:
+            description: >-
+              Open the pull request of the current task (draft unless ready is true)
+              or update it. Records the PR number in the plan. Commit your work
+              first: it refuses when the branch has no commits ahead of its base.
+            cmd: |
+              "$(git rev-parse --show-toplevel)/tools/task" agent-tool pr
+            args:
+              summary:
+                type: string
+                description: Markdown for the PR's Summary section. Optional.
+              ready:
+                type: string
+                description: '"true" to mark the PR ready for review (implementation done).'
+          task_comment:
+            description: >-
+              Comment on the current task's issue as sadist-agent. In a headless run
+              (started from GitHub) this is the ONLY way to report or to ask a
+              question: set needs_human to "true" for a question, then stop.
+            cmd: |
+              "$(git rev-parse --show-toplevel)/tools/task" agent-tool comment
+            args:
+              body:
+                type: string
+                description: Markdown body of the comment.
+              needs_human:
+                type: string
+                description: '"true" if you are waiting for a human answer.'
+              issue:
+                type: string
+                description: Issue number; default is the current task's issue.
+            required: [body]
+          task_label:
+            description: >-
+              Add or remove the status label needs-human or agent:working on the
+              current task's issue. Other labels, `approved` above all, are human
+              decisions and are refused.
+            cmd: |
+              "$(git rev-parse --show-toplevel)/tools/task" agent-tool label
+            args:
+              op:
+                type: string
+                description: '"add" or "remove".'
+              name:
+                type: string
+                description: needs-human or agent:working.
+              issue:
+                type: string
+                description: Issue number; default is the current task's issue.
+            required: [op, name]
+          task_merge:
+            description: >-
+              Merge the current task's pull request. Call this ONLY when a human
+              explicitly told you, in this conversation or in the triggering GitHub
+              comment, to merge. It refuses unless the `approved` label was applied
+              by an allowlisted login, an allowlisted login approved the PR, checks
+              pass and the PR is ready. Never retry a refusal; report it.
+            cmd: |
+              "$(git rev-parse --show-toplevel)/tools/task" merge --yes
 
   coder:
     model: anthropic/claude-sonnet-5-6
@@ -39,11 +176,11 @@ agents:
       - AGENTS.md
     skills: true
     commands:
+      <<: *commands
       implement:
         description: Start an approved repo-scoped task
         instruction: |
-          Implement an approved repo-scoped task as `coder-agent`.
-          Run the pre-flight checks in .junie/workflows/local-coordination.md
-          before any Git or GitHub work.
+          Implement an approved repo-scoped task as `coder-agent`. Start with
+          task_status and task_preflight; proceed only if the task is approved.
           Ask me for the approved task if it was not provided yet.
     toolsets: *toolsets

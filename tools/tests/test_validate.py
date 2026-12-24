@@ -6,11 +6,19 @@ from sadist_task import validate
 
 from .fakes import ALLOWLIST, LABELS_YML, plan_text
 
-AGENTS = """version: 16
+_TOOLS = "\n".join(f"          {t}: {{description: d, cmd: x}}" for t in validate.TASK_TOOLS)
+_TS = f"    toolsets:\n      - type: script\n        shell:\n{_TOOLS}\n"
+AGENTS = f"""version: 16
 agents:
-  planner: {model: m, description: d, instruction_file: planner-agent.md}
-  coder: {model: m, description: d, instruction_file: coder-agent.md}
-"""
+  planner:
+    model: m
+    description: d
+    instruction_file: planner-agent.md
+{_TS}  coder:
+    model: m
+    description: d
+    instruction_file: coder-agent.md
+{_TS}"""
 WORKFLOW = "name: x\non: [pull_request]\npermissions:\n  contents: read\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps: []\n"
 
 
@@ -64,6 +72,15 @@ class ValidateTests(unittest.TestCase):
         self.assertIn("coder-agent.md not found", self.problems()[".agents/sadist.yaml"])
         self.write(".agents/sadist.yaml", "version: 16\nagents:\n  planner: {model: m}\n")
         self.assertIn("coder is missing", self.problems()[".agents/sadist.yaml"])
+
+    def test_missing_task_tool_is_reported(self):
+        self.write(".agents/sadist.yaml", AGENTS.replace("task_merge:", "other:"))
+        self.assertIn("tool task_merge is missing", self.problems()[".agents/sadist.yaml"])
+
+    def test_undeclared_tool_argument_is_reported(self):
+        bad = AGENTS.replace("task_label: {description: d, cmd: x}", 'task_label: {description: d, cmd: "echo $name"}')
+        self.write(".agents/sadist.yaml", bad)
+        self.assertIn("uses $name but does not declare", self.problems()[".agents/sadist.yaml"])
 
     def test_invalid_yaml_is_reported_not_raised(self):
         self.write(".github/labels.yml", "- name: [unclosed\n")
