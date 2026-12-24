@@ -46,9 +46,9 @@ class Ctx:
         r = self.git("symbolic-ref", "--short", "refs/remotes/origin/HEAD", check=False)
         return r.out.strip().removeprefix("origin/") if r.code == 0 and r.out.strip() else "develop"
 
-    def allowlist(self) -> tuple[str, set[str]]:
+    def allowlist(self, base: str | None = None) -> tuple[str, set[str]]:
         """Read from the default branch only, so a PR cannot add its author."""
-        base = self.default_branch()
+        base = base or self.default_branch()
         self.git("fetch", "-q", "origin", base, check=False)
         r = self.git("show", f"origin/{base}:.github/agent-access.yml", check=False)
         if r.code != 0:
@@ -117,6 +117,15 @@ class Ctx:
 
     def merge_pr(self, n: int, method: str) -> None:
         self.gh("pr", "merge", str(n), "-R", self.repo, f"--{method}")
+
+    def comment(self, issue: int, body: str) -> None:
+        self.gh("issue", "comment", str(issue), "-R", self.repo, "--body-file", "-", input=body)
+
+    def add_label(self, issue: int, label: str) -> None:
+        self.gh("issue", "edit", str(issue), "-R", self.repo, "--add-label", label)
+
+    def remove_label(self, issue: int, label: str) -> None:
+        self.gh("issue", "edit", str(issue), "-R", self.repo, "--remove-label", label)
 
     def open_issues(self) -> list[dict]:
         return self.gh_json("issue", "list", "-R", self.repo, "--state", "open", "--limit", "100",

@@ -63,15 +63,25 @@ def ensure_labels(ctx: Ctx, rep: Report, reconcile: bool) -> None:
     rep.actions.append(f"created labels: {names}")
 
 
-def start_task(ctx: Ctx, rep: Report, plan: planlib.Plan, title: str, base: str, body: str | None) -> dict:
+def start_task(ctx: Ctx, rep: Report, plan: planlib.Plan, title: str | None, base: str,
+               body: str | None, issue: int | None = None) -> dict:
     old = plan.repos.get(ctx.repo)
     if old:
         prev = ctx.issue(old["issue"])
         if prev and prev["state"] == "OPEN":
             raise Stop(f"plan {plan.id} still has an open task, issue #{old['issue']}")
     rel = plan.path.relative_to(ctx.root)
-    number = ctx.create_issue(title, body or f"Task for plan {plan.id} (`{rel}`).\n\nSee the plan for goal, scope and acceptance criteria.")
-    rep.actions.append(f"created issue #{number}")
+    if issue:  # adopt an issue a human already opened
+        existing = ctx.issue(issue)
+        if not existing:
+            raise Stop(f"issue #{issue} not found")
+        if existing["state"] != "OPEN":
+            raise Stop(f"issue #{issue} is {existing['state'].lower()}")
+        number, title = issue, title or existing["title"]
+        rep.actions.append(f"adopted issue #{number}")
+    else:
+        number = ctx.create_issue(title, body or f"Task for plan {plan.id} (`{rel}`).\n\nSee the plan for goal, scope and acceptance criteria.")
+        rep.actions.append(f"created issue #{number}")
     branch = f"agents/{number}-{planlib.slugify(title)}"
     ctx.develop(number, branch, base)
     rep.actions.append(f"created branch {branch} linked to issue #{number}, from {base}")
@@ -82,7 +92,7 @@ def start_task(ctx: Ctx, rep: Report, plan: planlib.Plan, title: str, base: str,
 
 
 def run(ctx: Ctx, reconcile: bool = False, plan_id: str | None = None, title: str | None = None,
-        base: str | None = None, body: str | None = None) -> Report:
+        base: str | None = None, body: str | None = None, issue: int | None = None) -> Report:
     rep = Report()
     local_checks(ctx, rep)
     if rep.exit_code == 2:
@@ -98,7 +108,7 @@ def run(ctx: Ctx, reconcile: bool = False, plan_id: str | None = None, title: st
         found = planlib.current_task(plans, ctx.repo, branch)
         ensure_labels(ctx, rep, reconcile)
         if not found:
-            _no_task(ctx, rep, plans, branch, reconcile, plan_id, title, base, body)
+            _no_task(ctx, rep, plans, branch, reconcile, plan_id, title, base, body, issue)
             return rep
         plan, entry = found
         rep.task = {"plan": plan.id, "repo": ctx.repo, **entry}
@@ -108,7 +118,7 @@ def run(ctx: Ctx, reconcile: bool = False, plan_id: str | None = None, title: st
     return rep
 
 
-def _no_task(ctx, rep, plans, branch, reconcile, plan_id, title, base, body) -> None:
+def _no_task(ctx, rep, plans, branch, reconcile, plan_id, title, base, body, issue=None) -> None:
     default = ctx.default_branch()
     if branch.startswith("agents/"):
         raise Stop(f"branch {branch} belongs to no plan; add its metadata or switch branches")
@@ -117,12 +127,16 @@ def _no_task(ctx, rep, plans, branch, reconcile, plan_id, title, base, body) -> 
     rep.add("task", "missing", f"no plan has branch {branch}")
     if not reconcile:
         return
-    if not plan_id or not title:
-        raise Stop("pass --plan <id> and --title <text> to start a task")
+    if not title and not issue:
+        raise Stop("pass --title <text> (or --issue <n> to adopt an existing issue) to start a task")
+    if not plan_id and len(plans) == 1:
+        plan_id = plans[0].id
+    if not plan_id:
+        raise Stop("several plans exist; pass --plan <id>")
     plan = next((p for p in plans if p.id == plan_id), None)
     if not plan:
         raise Stop(f"no plan with id {plan_id}")
-    entry = start_task(ctx, rep, plan, title, base or default, body)
+    entry = start_task(ctx, rep, plan, title, base or default, body, issue)
     rep.task = {"plan": plan.id, "repo": ctx.repo, **entry}
     rep.checks = [c for c in rep.checks if c.name != "task"]
     rep.add("task", "ok", f"issue #{entry['issue']}, branch {entry['branch']}")
