@@ -322,7 +322,7 @@ local or remote, can find everything that belongs to it:
 ```yaml
 ---
 plan: "0001"
-title: "Phase I orchestration tooling: commands, agent wiring, templates, workflows"
+title: Short task title
 base: develop
 repos:
   my-handicapped-pet/sadist-planner:
