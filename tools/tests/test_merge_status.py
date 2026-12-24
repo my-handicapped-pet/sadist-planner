@@ -106,6 +106,12 @@ class StatusTests(WorldTestCase):
         self.assertEqual(status.switch(w.ctx, "3"), "agents/3-a-task")
         self.assertEqual(w.branch, "agents/3-a-task")
 
+    def test_switch_accepts_a_pull_request_number(self):
+        w = self.world()
+        w.prs = [{"number": 4, "state": "OPEN", "isDraft": False, "headRefName": "agents/3-a-task", "labels": []}]
+        w.remote.add("agents/3-a-task")
+        self.assertEqual(status.switch(w.ctx, "4"), "agents/3-a-task")
+
     def test_cli_merge_json_refusal(self):
         w = self.world(branch="agents/3-a-task", plan=plan_text(3, 10))
         w.issues[3] = w._issue(3, "A task")

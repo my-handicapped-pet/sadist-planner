@@ -93,6 +93,14 @@ class ValidateTests(unittest.TestCase):
         self.assertIn("no jobs", detail)
         self.assertIn("permissions", detail)
 
+    def test_untrusted_text_in_a_run_script_is_rejected(self):
+        bad = WORKFLOW.replace("steps: []", 'steps:\n      - run: echo "${{ github.event.comment.body }}"')
+        self.write(".github/workflows/bad.yml", bad)
+        self.assertIn("interpolated into a run script", self.problems()[".github/workflows/bad.yml"])
+        ok = WORKFLOW.replace("steps: []", 'steps:\n      - run: echo "$B"\n        env:\n          B: ${{ github.event.comment.body }}')
+        self.write(".github/workflows/bad.yml", ok)
+        self.assertNotIn(".github/workflows/bad.yml", self.problems())
+
     def test_other_yaml_files_must_parse(self):
         self.write(".github/ISSUE_TEMPLATE/x.yml", "a: [\n")
         self.assertIn(".github/ISSUE_TEMPLATE/x.yml", self.problems())

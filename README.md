@@ -488,6 +488,51 @@ Run the tests (standard library only, no network):
 python3 -m unittest discover -s tools/tests -t tools
 ```
 
+### Starting an agent from GitHub
+
+`.github/workflows/agent-mention.yml` starts a headless agent when someone
+mentions `@sadist-agent` in an issue (title or body), an issue comment, or a
+pull request comment. The first word after the mention may name the action:
+`plan`, `implement`, `status` or `merge`; without one, the task decides
+(`implement` if the issue has the `approved` label, otherwise `plan`).
+Examples: `@sadist-agent plan`, `@sadist-agent status`, `@sadist-agent merge`.
+
+How it behaves:
+
+- Only logins in `.github/agent-access.yml` start anything. Everyone else,
+  and the agent's own comments, are ignored silently. The decision is made
+  by `tools/task mention` (tested), using the file from the default branch.
+- The workflow only starts the agent. The agent creates the issue, branch,
+  labels and pull request itself through the `task_*` tools, with the
+  `sadist-agent` token, exactly as in a local session.
+- A headless agent cannot ask in a terminal. It asks in an issue comment
+  and sets `needs-human`; your reply, mentioning `@sadist-agent`, starts a
+  new run, which rebuilds its context from the issue, the plan and the PR.
+- One run per issue at a time, 30 minutes at most. A failed or timed-out
+  run is reported on the issue.
+- Workflows run from the default branch, so a change to this workflow only
+  takes effect after it is merged into `develop`.
+
+To enable it (repository admin, once): add the repository secrets
+`SADIST_AGENT_TOKEN` (the Actions token of the `sadist-agent` account,
+see [GitHub agent account](#github-agent-account)) and `ANTHROPIC_API_KEY`.
+Without them the run fails with a clear error.
+
+Read this before enabling it. In a headless run nobody can approve tool
+calls, so the agent runs with `--safety autonomous`, including shell
+access, and its input includes text written by others. The protection is
+around the agent, so make sure it is in place first:
+
+- The agent token is limited to this repository, and the account has the
+  Write role, not Admin.
+- `develop` is protected **and requires at least one approving review**.
+  Today the ruleset requires zero, which would let a compromised run merge
+  its own pull request with `gh`. Set it to 1: the agent cannot approve its
+  own pull request.
+- The prompt marks issue text as untrusted data, and the workflow never
+  interpolates it into a shell command (`task validate` checks this), but
+  prompt injection cannot be ruled out by instructions alone.
+
 ### Agent memory
 
 Both agents have Docker Agent's `memory` toolset. It is a small SQLite

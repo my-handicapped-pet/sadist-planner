@@ -143,6 +143,21 @@ def check_agents(root: Path, rep: Report) -> None:
     rep.add(".agents/sadist.yaml", "stop" if problems else "ok", "; ".join(problems))
 
 
+UNTRUSTED = re.compile(r"\$\{\{[^}]*github\.(?:event\.(?:issue|comment|pull_request|review|head_commit)\."
+                       r"(?:title|body|message|label|name|ref)|head_ref)[^}]*\}\}")
+
+
+def _injection_problems(data: dict) -> list[str]:
+    """Untrusted text in a `run:` script is a shell injection; pass it through env or a file."""
+    problems = []
+    for job_name, job in (data.get("jobs") or {}).items():
+        for step in (job or {}).get("steps") or []:
+            hit = UNTRUSTED.search(str((step or {}).get("run", "")))
+            if hit:
+                problems.append(f"job {job_name}: {hit.group(0)} is interpolated into a run script")
+    return problems
+
+
 def check_workflows(root: Path, rep: Report) -> None:
     for path in sorted((root / ".github/workflows").glob("*.y*ml")):
         data = _load(path, rep, root)
@@ -157,6 +172,8 @@ def check_workflows(root: Path, rep: Report) -> None:
             problems.append("no `on` triggers")
         if not jobs:
             problems.append("no jobs")
+        if isinstance(data, dict):
+            problems += _injection_problems(data)
         if isinstance(data, dict) and "permissions" not in data:
             problems.append("no top-level `permissions` (default to least privilege)")
         rep.add(str(rel), "stop" if problems else "ok", "; ".join(problems))

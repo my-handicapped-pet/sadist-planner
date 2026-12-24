@@ -104,6 +104,9 @@ def list_text(tasks: list[dict]) -> str:
 def resolve_branch(ctx: Ctx, target: str) -> str:
     if target.isdigit():
         n = int(target)
+        for p in ctx.open_prs():  # a PR number (issues and PRs share one number space)
+            if p["number"] == n and p["headRefName"].startswith("agents/"):
+                return p["headRefName"]
         for p in ctx.open_prs():
             if p["headRefName"].startswith(f"agents/{n}-"):
                 return p["headRefName"]
